@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest'
+
+import { DeliveryGuard } from '../src/guard.js'
+import { testConfig, TEST_AGENT_ID } from './helpers/testConfig.js'
+import { fakeClock } from './helpers/clock.js'
+import { LABEL_A, TICKET_A, TICKET_B, v2 } from './helpers/v2payload.js'
+
+function harness(overrides: Parameters<typeof testConfig>[0] = {}) {
+  const clock = fakeClock()
+  const guard = new DeliveryGuard(testConfig(overrides), clock.now)
+  return { guard, clock }
+}
+
+describe('FR-111 / AC-124: the fixed rule order decides which reason is reported', () => {
+  it('AC-122: a Shape-B envelope is unsupported-shape', () => {
+    const { guard } = harness()
+    const shapeB = { event: 'issue', action: 'updated', data: { id: TICKET_A } }
+    expect(guard.evaluate(shapeB)).toMatchObject({ outcome: 'hold', reason: 'unsupported-shape' })
+  })
+
+  it('AC-131: an entity_type outside {issue, issue_label} is unsupported-shape', () => {
+    const { guard } = harness()
+    expect(guard.evaluate(v2({ entity_type: 'issue_comment' }))).toMatchObject({
+      reason: 'unsupported-shape',
+    })
+  })
+
+  it('AC-123: each unusable event_id is event-id-unusable', () => {
+    const { guard } = harness()
+    for (const event_id of [null, 42, '', '   ', 'x'.repeat(256)]) {
+      expect(guard.evaluate(v2({ event_id: event_id as string | null }))).toMatchObject({
+        outcome: 'hold',
+        reason: 'event-id-unusable',
+      })
+    }
+    const absent = v2({})
+    delete absent.event_id
+    expect(guard.evaluate(absent)).toMatchObject({ reason: 'event-id-unusable' })
+  })
+
+  it('AC-108: each unusable actor is actor-unknown', () => {
+    const { guard } = harness()
+    for (const actor of [null, 42, '', '   ']) {
+      expect(guard.evaluate(v2({ actor: actor as string | null }))).toMatchObject({
+        outcome: 'hold',
+        reason: 'actor-unknown',
+      })
+    }
+    const absent = v2({})
+    delete (absent.data as Record<string, unknown>).updated_by_id
+    expect(guard.evaluate(absent)).toMatchObject({ reason: 'actor-unknown' })
+  })
+
+  it('AC-109: each unusable ticket id is ticket-unknown', () => {
+    const { guard } = harness()
+    for (const ticket of [null, 42, '', '   ']) {
+      expect(guard.evaluate(v2({ ticket: ticket as string | null }))).toMatchObject({
+        outcome: 'hold',
+        reason: 'ticket-unknown',
+      })
+    }
+  })
+
+  it('AC-105: a Levon-Agent change is actor-suppressed', () => {
+    const { guard } = harness()
+    expect(guard.evaluate(v2({ actor: TEST_AGENT_ID }))).toMatchObject({
+      outcome: 'hold',
+      reason: 'actor-suppressed',
+    })
+  })
+
+  it('AC-124: every collision pair reports the earlier rule', () => {
+    const pairs: [string, Record<string, unknown>][] = [
+      ['suppressed actor + already seen', v2({ event_id: 'dup', actor: TEST_AGENT_ID })],
+      ['unknown actor + unknown ticket', v2({ actor: null, ticket: null })],
+      ['unusable event_id + unknown actor', v2({ event_id: '', actor: null })],
+      ['non-v2 envelope + anything', { event: 'issue', data: { id: TICKET_A } }],
+    ]
+    const expected = [
+      'actor-suppressed',
+      'actor-unknown',
+      'event-id-unusable',
+      'unsupported-shape',
+    ]
+    for (const [index, [label, payload]] of pairs.entries()) {
+      const { guard } = harness()
+      guard.evaluate(payload)
+      expect(guard.evaluate(payload), label).toMatchObject({ reason: expected[index] })
+    }
+  })
+
+  it('AC-124: unknown ticket + already seen is ticket-unknown, not duplicate-event', () => {
+    const { guard } = harness()
+    const unknownTicket = v2({ event_id: 'shared', ticket: null })
+    expect(guard.evaluate(unknownTicket)).toMatchObject({ reason: 'ticket-unknown' })
+    expect(guard.evaluate(v2({ event_id: 'shared' }))).toMatchObject({ reason: 'duplicate-event' })
+    expect(guard.evaluate(unknownTicket)).toMatchObject({ reason: 'ticket-unknown' })
+  })
+})
+
+describe('FR-101 / FR-102: the seen-event store', () => {
+  it('AC-101: the second delivery of an event_id is duplicate-event', () => {
+    const { guard } = harness()
+    expect(guard.evaluate(v2({ event_id: 'e1' })).outcome).toBe('forward')
+    expect(guard.evaluate(v2({ event_id: 'e1' }))).toMatchObject({ reason: 'duplicate-event' })
+  })
+
+  it('AC-127: an entry older than DEDUP_TTL_MS is gone', () => {
+    const { guard, clock } = harness()
+    expect(guard.evaluate(v2({ event_id: 'e1' })).outcome).toBe('forward')
+    clock.advance(testConfig().dedupTtlMs - 1)
+    expect(guard.evaluate(v2({ event_id: 'e1' }))).toMatchObject({ reason: 'duplicate-event' })
+    clock.advance(2)
+    expect(guard.evaluate(v2({ event_id: 'e1' })).outcome).toBe('forward')
+  })
+
+  it('FR-102(a): a held-back delivery records its event_id with the hold reason', () => {
+    const { guard } = harness()
+    guard.evaluate(v2({ event_id: 'held', actor: TEST_AGENT_ID }))
+    expect(guard.debugEntry('held')).toMatchObject({ disposition: 'held:actor-suppressed' })
+  })
+
+  it('AC-107: a duplicate does not refresh the seen entry', () => {
+    const { guard, clock } = harness()
+    guard.evaluate(v2({ event_id: 'e1' }))
+    const expires = guard.debugEntry('e1')?.expiresAtMs
+    clock.advance(60_000)
+    guard.evaluate(v2({ event_id: 'e1' }))
+    expect(guard.debugEntry('e1')?.expiresAtMs).toBe(expires)
+  })
+
+  it('AC-129: an entry stamped in the future is treated as expired (FR-125)', () => {
+    const { guard, clock } = harness()
+    guard.evaluate(v2({ event_id: 'e1' }))
+    clock.set(clock.nowMs() - testConfig().dedupTtlMs - 1)
+    expect(guard.evaluate(v2({ event_id: 'e1' })).outcome).toBe('forward')
+  })
+
+  it('Spec §7 steps 1-2 write no state', () => {
+    const { guard } = harness()
+    guard.evaluate({ event: 'issue', data: { id: TICKET_A } })
+    guard.evaluate(v2({ event_id: '' }))
+    expect(guard.debugEntry('')).toBeUndefined()
+    expect(guard.evaluate(v2({ event_id: 'e9' })).outcome).toBe('forward')
+  })
+})
+
+describe('FR-124: label deliveries key on data.id, not entity_id', () => {
+  it('an issue_label delivery is eligible', () => {
+    const { guard } = harness()
+    expect(guard.evaluate(v2({ entity_type: 'issue_label', entity_id: LABEL_A })).outcome).toBe(
+      'forward',
+    )
+  })
+
+  it('AC-104: two tickets are independent', () => {
+    const { guard } = harness()
+    expect(guard.evaluate(v2({ event_id: 'e1', ticket: TICKET_A })).outcome).toBe('forward')
+    expect(guard.evaluate(v2({ event_id: 'e2', ticket: TICKET_B })).outcome).toBe('forward')
+  })
+})
