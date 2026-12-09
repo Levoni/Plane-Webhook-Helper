@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { DeliveryGuard } from '../src/guard.js'
 import { testConfig, TEST_AGENT_ID } from './helpers/testConfig.js'
+import { captureLogger } from './helpers/captureLogger.js'
 import { fakeClock } from './helpers/clock.js'
-import { LABEL_A, TICKET_A, TICKET_B, v2 } from './helpers/v2payload.js'
+import { LABEL_A, TICKET_A, TICKET_B, TICKET_C, v2 } from './helpers/v2payload.js'
 
 function harness(overrides: Parameters<typeof testConfig>[0] = {}) {
   const clock = fakeClock()
@@ -269,5 +270,78 @@ describe('FR-105 / AC-126: a failed forward gives its state back', () => {
     const { guard } = harness()
     guard.evaluate(v2({ event_id: 'e1' })).commit()
     expect(guard.evaluate(v2({ event_id: 'e1' }))).toMatchObject({ reason: 'duplicate-event' })
+  })
+})
+
+describe('FR-117 / AC-115: the seen-event cap', () => {
+  it('evicts the oldest entries by first_seen_at and keeps answering', () => {
+    const { guard, clock } = harness({ guardMaxEntries: 3 })
+    for (const event_id of ['e1', 'e2', 'e3']) {
+      guard.evaluate(v2({ event_id, ticket: TICKET_C }))
+      clock.advance(1)
+    }
+    guard.evaluate(v2({ event_id: 'e4', ticket: TICKET_C }))
+    expect(guard.debugEntry('e1')).toBeUndefined()
+    expect(guard.debugEntry('e4')).toBeDefined()
+    // The evicted event_id is forwarded again: the cap is a memory bound, not a rule.
+    clock.advance(testConfig().quietWindowMs + 1)
+    expect(guard.evaluate(v2({ event_id: 'e1', ticket: TICKET_C })).outcome).toBe('forward')
+  })
+
+  it('logs one guard-eviction line with evicted_count and cap', () => {
+    const clock = fakeClock()
+    const captured = captureLogger()
+    const guard = new DeliveryGuard(testConfig({ guardMaxEntries: 2 }), clock.now, captured.logger)
+    for (const event_id of ['e1', 'e2', 'e3']) guard.evaluate(v2({ event_id }))
+    expect(captured.warnLines.filter((line) => line.message === 'guard-eviction')).toEqual([
+      { level: 'warn', message: 'guard-eviction', evicted_count: 1, cap: 2 },
+    ])
+  })
+
+  it('FR-117: the seen cap never evicts an unexpired window', () => {
+    const { guard } = harness({ guardMaxEntries: 1 })
+    guard.evaluate(v2({ event_id: 'e1', ticket: TICKET_A }))
+    guard.evaluate(v2({ event_id: 'e2', ticket: TICKET_B }))
+    expect(guard.evaluate(v2({ event_id: 'e3', ticket: TICKET_A }))).toMatchObject({
+      reason: 'quiet-window',
+    })
+  })
+})
+
+describe('FR-120 / AC-116: guard counters', () => {
+  it('counts forwards that were committed, holds per reason, and evictions', () => {
+    const { guard, clock } = harness({ guardMaxEntries: 2 })
+    const afterWindow = () => clock.advance(testConfig().quietWindowMs + 1)
+    guard.evaluate(v2({ event_id: 'e1' })).commit()
+    afterWindow()
+    guard.evaluate(v2({ event_id: 'e2' })) // forwarded, but never committed
+    guard.evaluate(v2({ event_id: 'e2' })).retract() // duplicate-event hold
+    afterWindow()
+    guard.evaluate(v2({ event_id: 'e3', actor: TEST_AGENT_ID }))
+    afterWindow()
+    guard.evaluate(v2({ event_id: 'e4' }))
+    afterWindow()
+    guard.evaluate(v2({ event_id: 'e5' }))
+    expect(guard.snapshot()).toEqual({
+      forwarded: 1,
+      held: {
+        'unsupported-shape': 0,
+        'event-id-unusable': 0,
+        'actor-unknown': 0,
+        'ticket-unknown': 0,
+        'actor-suppressed': 1,
+        'duplicate-event': 1,
+        'quiet-window': 0,
+      },
+      evictions: 3,
+    })
+  })
+
+  it('counters are cumulative and never make the guard look unhealthy', () => {
+    const { guard } = harness()
+    guard.evaluate(v2({ actor: TEST_AGENT_ID }))
+    expect(guard.snapshot().held['actor-suppressed']).toBe(1)
+    guard.evaluate(v2({ actor: TEST_AGENT_ID, event_id: 'other' }))
+    expect(guard.snapshot().held['actor-suppressed']).toBe(2)
   })
 })

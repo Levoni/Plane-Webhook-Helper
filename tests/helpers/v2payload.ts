@@ -2,6 +2,7 @@ import { TEST_HUMAN_ID } from './testConfig.js'
 
 export const TICKET_A = '709afc6a-4b8a-4b66-9c74-0c05a62ae19c'
 export const TICKET_B = 'b21e0a3d-9f4c-4f0a-9d17-6f0c81ac3f22'
+export const TICKET_C = '4f7c1b28-6d3e-4c9a-8b52-1e0d9a7f4c63'
 export const LABEL_A = 'da2906b4-2183-48eb-b0d3-d445673f9940'
 export const PROJECT_A = '36563f2b-b8d0-40dd-9511-ad776f387342'
 

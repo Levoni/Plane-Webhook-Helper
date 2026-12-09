@@ -1,6 +1,7 @@
 import type { HandlerConfig } from './config.js'
 import { extractIdentity } from './identity.js'
 import type { DeliveryIdentity } from './identity.js'
+import { type Logger } from './logging.js'
 import type { JsonObject } from './payload.js'
 
 /** FR-114: the closed vocabulary. Nothing outside this list may appear as a reason. */
@@ -54,6 +55,25 @@ type Fail =
 
 const NOOP = (): void => {}
 
+/**
+ * The eviction line is the only guard log. A guard built without a logger (unit
+ * tests, the decision seam in isolation) still behaves identically.
+ */
+const silentLogger: Logger = {
+  debug: NOOP,
+  info: NOOP,
+  warn: NOOP,
+  error: NOOP,
+  delivery: NOOP,
+  startup: NOOP,
+}
+
+export interface GuardSnapshot {
+  forwarded: number
+  held: Record<HoldReason, number>
+  evictions: number
+}
+
 function fail(reason: Exclude<HoldReason, 'quiet-window'>): Fail {
   return { ok: false, reason }
 }
@@ -68,12 +88,28 @@ export class DeliveryGuard {
   private readonly windows = new Map<string, TicketWindow>()
   private readonly suppressed: Set<string>
   private forwarded = 0
+  private evictions = 0
+  private readonly held: Record<HoldReason, number> = {
+    'unsupported-shape': 0,
+    'event-id-unusable': 0,
+    'actor-unknown': 0,
+    'ticket-unknown': 0,
+    'actor-suppressed': 0,
+    'duplicate-event': 0,
+    'quiet-window': 0,
+  }
 
   constructor(
     private readonly config: HandlerConfig,
     private readonly now: () => Date = () => new Date(),
+    private readonly logger: Logger = silentLogger,
   ) {
     this.suppressed = new Set(config.suppressedAccountIds)
+  }
+
+  /** FR-120: the nested `guard` object on the health body (Spec §15). */
+  snapshot(): GuardSnapshot {
+    return { forwarded: this.forwarded, held: { ...this.held }, evictions: this.evictions }
   }
 
   evaluate(payload: JsonObject): GuardDecision {
@@ -95,6 +131,7 @@ export class DeliveryGuard {
       expiresAtMs: nowMs + this.config.quietWindowMs,
       triggerEventId: eventId,
     })
+    this.enforceCap()
     return {
       outcome: 'forward',
       commit: () => {
@@ -108,6 +145,30 @@ export class DeliveryGuard {
         }
       },
     }
+  }
+
+  /**
+   * FR-117: the seen map is capped, evicting the oldest `first_seen_at` first. Map
+   * insertion order is `first_seen_at` order because an existing key is never
+   * rewritten (a duplicate writes nothing), so the first key is the oldest entry.
+   * Windows are not capped: an unexpired window is never evicted.
+   */
+  private enforceCap(): void {
+    const excess = this.seen.size - this.config.guardMaxEntries
+    if (excess <= 0) return
+    let evicted = 0
+    for (const eventId of this.seen.keys()) {
+      if (evicted >= excess) break
+      this.seen.delete(eventId)
+      evicted += 1
+    }
+    this.evictions += evicted
+    // Spec §15: losing an entry means a redelivery can be forwarded again, so the
+    // eviction is worth a line even though the delivery being served is unaffected.
+    this.logger.warn('guard-eviction', {
+      evicted_count: evicted,
+      cap: this.config.guardMaxEntries,
+    })
   }
 
   /**
@@ -161,6 +222,7 @@ export class DeliveryGuard {
   }
 
   private hold(verdict: Fail, identity: DeliveryIdentity, nowMs: number): GuardDecision {
+    this.held[verdict.reason] += 1
     // FR-102(a) / Spec §7 steps 3-5 and 7: record the event identity so a
     // redelivery is answered from the record. Steps 1-2 write nothing (nothing is
     // identifiable) and step 6 writes nothing (already recorded, and a duplicate
@@ -171,6 +233,7 @@ export class DeliveryGuard {
         expiresAtMs: nowMs + this.config.dedupTtlMs,
         disposition: `held:${verdict.reason}`,
       })
+      this.enforceCap()
     }
     if (verdict.reason !== 'quiet-window') {
       return { outcome: 'hold', reason: verdict.reason, commit: NOOP, retract: NOOP }
