@@ -5,6 +5,13 @@ payload actually contains, and what the handler script receives. Verified agains
 this deployment (automation service `https://openhands.lsvelocity.org`, DB
 `/home/openhands/.openhands/automation/automations.db`) on 2026-12-08.
 
+> Status: the intermediary that will sit in front of this ingestion path is now
+> built — see
+> `Doc/12-8-2026_plane-openhands-webhook-handler/` (intent, Spec, PLAN and its
+> execution log) and `src/` in this repository. Plane is not yet repointed at it;
+> the cutover steps, including the OpenHands source-secret rotation, are in
+> Spec.md §17.
+
 ## 1. The configured webhook
 
 `custom_webhooks` row (one per org):
