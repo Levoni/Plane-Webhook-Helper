@@ -28,6 +28,13 @@ export interface DeliveryRecord {
   warnings?: string[]
   upstream_status?: number | null
   upstream?: UpstreamSummary
+  /**
+   * Set only on a `quiet-window` line (FR-111 / Spec §15): the window that answered
+   * the delivery and the event that opened it. Absent, not null, on every other
+   * outcome, so the shipped 13-key delivery assertion keeps holding.
+   */
+  window_expires_at?: string
+  trigger_event_id?: string
   body?: unknown
 }
 

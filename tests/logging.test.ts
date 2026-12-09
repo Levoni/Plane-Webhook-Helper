@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { describeConfig, loadConfig } from '../src/config.js'
 import { createLogger, type DeliveryRecord } from '../src/logging.js'
+import { TICKET_A } from './helpers/v2payload.js'
 
 const base: DeliveryRecord = {
   outcome: 'forwarded',
@@ -131,5 +132,44 @@ describe('logger.startup', () => {
     })
     expect(JSON.stringify(lines)).not.toContain('super-secret-inbound')
     expect(JSON.stringify(lines)).not.toContain('super-secret-outbound')
+  })
+})
+
+describe('AC-111: the quiet-window line answers "why not?"', () => {
+  it('carries window_expires_at and trigger_event_id when the caller supplies them', () => {
+    const lines: Record<string, unknown>[] = []
+    const logger = createLogger((line) => lines.push(JSON.parse(line) as Record<string, unknown>), {
+      logLevel: 'info',
+      logBodies: false,
+    })
+    const base = {
+      outcome: 'dropped(rule)' as const,
+      plane_delivery_id: null,
+      event: 'workitem.updated',
+      event_id: 'e2',
+      delivery_id: 'd2',
+      work_item_id: TICKET_A,
+      project_id: null,
+      received_at: '2026-12-09T10:00:05.000Z',
+      duration_ms: 1,
+    }
+    logger.delivery({
+      ...base,
+      reason: 'quiet-window',
+      window_expires_at: '2026-12-09T10:01:00.000Z',
+      trigger_event_id: 'e1',
+    })
+    logger.delivery({ ...base, reason: 'duplicate-event' })
+
+    expect(lines[0]).toMatchObject({
+      message: 'delivery',
+      level: 'warn',
+      reason: 'quiet-window',
+      window_expires_at: '2026-12-09T10:01:00.000Z',
+      trigger_event_id: 'e1',
+    })
+    // The two fields are absent, not null, on every other reason (AC-018's 13 keys).
+    expect(lines[1]).not.toHaveProperty('window_expires_at')
+    expect(lines[1]).not.toHaveProperty('trigger_event_id')
   })
 })
