@@ -35,12 +35,26 @@ interface SeenEntry {
   disposition: string
 }
 
+interface TicketWindow {
+  openedAtMs: number
+  expiresAtMs: number
+  /** The `event_id` that opened it — for the log line only (Spec §8). */
+  triggerEventId: string
+}
+
 type Pass = { ok: true; eventId: string; ticketId: string; isCreate: boolean }
-type Fail = { ok: false; reason: HoldReason }
+type Fail =
+  | { ok: false; reason: Exclude<HoldReason, 'quiet-window'> }
+  | {
+      ok: false
+      reason: 'quiet-window'
+      windowExpiresAtMs: number
+      triggerEventId: string
+    }
 
 const NOOP = (): void => {}
 
-function fail(reason: HoldReason): Fail {
+function fail(reason: Exclude<HoldReason, 'quiet-window'>): Fail {
   return { ok: false, reason }
 }
 
@@ -51,7 +65,9 @@ function fail(reason: HoldReason): Fail {
  */
 export class DeliveryGuard {
   private readonly seen = new Map<string, SeenEntry>()
+  private readonly windows = new Map<string, TicketWindow>()
   private readonly suppressed: Set<string>
+  private forwarded = 0
 
   constructor(
     private readonly config: HandlerConfig,
@@ -64,13 +80,34 @@ export class DeliveryGuard {
     const identity = extractIdentity(payload)
     const nowMs = this.now().getTime()
     const verdict = this.classify(identity, nowMs)
-    if (!verdict.ok) return this.hold(verdict.reason, identity, nowMs)
-    this.seen.set(verdict.eventId, {
+    if (!verdict.ok) return this.hold(verdict, identity, nowMs)
+    const { eventId, ticketId } = verdict
+    this.seen.set(eventId, {
       firstSeenAtMs: nowMs,
       expiresAtMs: nowMs + this.config.dedupTtlMs,
       disposition: 'forwarded',
     })
-    return { outcome: 'forward', commit: NOOP, retract: NOOP }
+    // FR-103 / FR-105 / FR-112: the window opens at the decision instant, not after
+    // the forward resolves, so two deliveries of one ticket cannot both pass while
+    // one is in flight. A failed forward gives both back.
+    this.windows.set(ticketId, {
+      openedAtMs: nowMs,
+      expiresAtMs: nowMs + this.config.quietWindowMs,
+      triggerEventId: eventId,
+    })
+    return {
+      outcome: 'forward',
+      commit: () => {
+        this.forwarded += 1
+      },
+      retract: () => {
+        this.seen.delete(eventId)
+        const opened = this.windows.get(ticketId)
+        if (opened !== undefined && opened.triggerEventId === eventId) {
+          this.windows.delete(ticketId)
+        }
+      },
+    }
   }
 
   /**
@@ -86,12 +123,29 @@ export class DeliveryGuard {
     if (identity.ticketId === null) return fail('ticket-unknown')
     if (this.suppressed.has(identity.actorId)) return fail('actor-suppressed')
     if (this.isDuplicate(identity.eventId, nowMs)) return fail('duplicate-event')
-    return {
-      ok: true,
-      eventId: identity.eventId,
-      ticketId: identity.ticketId,
-      isCreate: identity.isCreate,
+    const ticketId = identity.ticketId
+    const opened = this.windowFor(ticketId, nowMs)
+    if (opened !== null) {
+      return {
+        ok: false,
+        reason: 'quiet-window',
+        windowExpiresAtMs: opened.expiresAtMs,
+        triggerEventId: opened.triggerEventId,
+      }
     }
+    return { ok: true, eventId: identity.eventId, ticketId, isCreate: identity.isCreate }
+  }
+
+  private windowFor(ticketId: string, nowMs: number): TicketWindow | null {
+    const opened = this.windows.get(ticketId)
+    if (opened === undefined) return null
+    // FR-117: windows are checked on every delivery, so an expired one is dropped
+    // without a sweep. FR-125: a future-dated window (backward clock step) is closed.
+    if (opened.openedAtMs > nowMs || opened.expiresAtMs <= nowMs) {
+      this.windows.delete(ticketId)
+      return null
+    }
+    return opened
   }
 
   private isDuplicate(eventId: string, nowMs: number): boolean {
@@ -106,19 +160,29 @@ export class DeliveryGuard {
     return true
   }
 
-  private hold(reason: HoldReason, identity: DeliveryIdentity, nowMs: number): GuardDecision {
+  private hold(verdict: Fail, identity: DeliveryIdentity, nowMs: number): GuardDecision {
     // FR-102(a) / Spec §7 steps 3-5 and 7: record the event identity so a
     // redelivery is answered from the record. Steps 1-2 write nothing (nothing is
     // identifiable) and step 6 writes nothing (already recorded, and a duplicate
     // must not extend it — AC-107).
-    if (reason !== 'duplicate-event' && identity.eventId !== null) {
+    if (verdict.reason !== 'duplicate-event' && identity.eventId !== null) {
       this.seen.set(identity.eventId, {
         firstSeenAtMs: nowMs,
         expiresAtMs: nowMs + this.config.dedupTtlMs,
-        disposition: `held:${reason}`,
+        disposition: `held:${verdict.reason}`,
       })
     }
-    return { outcome: 'hold', reason, commit: NOOP, retract: NOOP }
+    if (verdict.reason !== 'quiet-window') {
+      return { outcome: 'hold', reason: verdict.reason, commit: NOOP, retract: NOOP }
+    }
+    return {
+      outcome: 'hold',
+      reason: verdict.reason,
+      windowExpiresAt: new Date(verdict.windowExpiresAtMs),
+      triggerEventId: verdict.triggerEventId,
+      commit: NOOP,
+      retract: NOOP,
+    }
   }
 
   /** Counters and debugging only (Spec §8). Never read by `evaluate`. */

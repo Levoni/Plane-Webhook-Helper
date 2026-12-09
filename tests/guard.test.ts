@@ -159,3 +159,115 @@ describe('FR-124: label deliveries key on data.id, not entity_id', () => {
     expect(guard.evaluate(v2({ event_id: 'e2', ticket: TICKET_B })).outcome).toBe('forward')
   })
 })
+
+describe('FR-103 / AC-102: the per-ticket quiet window', () => {
+  it('the first change forwards and the next two inside the window are held', () => {
+    const { guard, clock } = harness()
+    expect(guard.evaluate(v2({ event_id: 'e1' })).outcome).toBe('forward')
+    clock.advance(8_000)
+    expect(guard.evaluate(v2({ event_id: 'e2' }))).toMatchObject({
+      outcome: 'hold',
+      reason: 'quiet-window',
+    })
+    clock.advance(12_000)
+    expect(guard.evaluate(v2({ event_id: 'e3' }))).toMatchObject({ reason: 'quiet-window' })
+  })
+
+  it('AC-103: after the window the next change forwards and opens a new one', () => {
+    const { guard, clock } = harness()
+    guard.evaluate(v2({ event_id: 'e1' }))
+    clock.advance(testConfig().quietWindowMs - 1)
+    expect(guard.evaluate(v2({ event_id: 'e2' }))).toMatchObject({ reason: 'quiet-window' })
+    clock.advance(2)
+    expect(guard.evaluate(v2({ event_id: 'e3' })).outcome).toBe('forward')
+    expect(guard.evaluate(v2({ event_id: 'e4' }))).toMatchObject({ reason: 'quiet-window' })
+  })
+
+  it('AC-106 / FR-110: a suppressed change opens no window, so a human change forwards', () => {
+    const { guard } = harness()
+    guard.evaluate(v2({ event_id: 'e1', actor: TEST_AGENT_ID }))
+    expect(guard.evaluate(v2({ event_id: 'e2' })).outcome).toBe('forward')
+  })
+
+  it('FR-110: a duplicate opens no window', () => {
+    const { guard, clock } = harness()
+    guard.evaluate(v2({ event_id: 'e1' }))
+    clock.advance(testConfig().quietWindowMs + 1)
+    guard.evaluate(v2({ event_id: 'e1' }))
+    expect(guard.evaluate(v2({ event_id: 'e2' })).outcome).toBe('forward')
+  })
+
+  it('AC-111: a quiet-window hold reports the window it hit', () => {
+    const { guard, clock } = harness()
+    guard.evaluate(v2({ event_id: 'opener' }))
+    clock.advance(5_000)
+    const decision = guard.evaluate(v2({ event_id: 'late' }))
+    expect(decision.windowExpiresAt?.getTime()).toBe(clock.nowMs() + testConfig().quietWindowMs - 5_000)
+    expect(decision.triggerEventId).toBe('opener')
+  })
+
+  it('AC-125: a label delivery and an issue delivery share one ticket window', () => {
+    const { guard } = harness()
+    expect(guard.evaluate(v2({ event_id: 'e1' })).outcome).toBe('forward')
+    expect(
+      guard.evaluate(v2({ event_id: 'e2', entity_type: 'issue_label', entity_id: LABEL_A })),
+    ).toMatchObject({ reason: 'quiet-window' })
+  })
+
+  it('AC-130: workitem.created forwards, opens a window, and falls back to created_by_id', () => {
+    const { guard } = harness()
+    expect(
+      guard.evaluate(v2({ event: 'workitem.created', event_id: 'c1', actor: null })).outcome,
+    ).toBe('forward')
+    expect(guard.evaluate(v2({ event: 'workitem.created', event_id: 'c2' }))).toMatchObject({
+      reason: 'quiet-window',
+    })
+    expect(
+      guard.evaluate(v2({ event: 'workitem.updated', event_id: 'u1', actor: null })),
+    ).toMatchObject({ reason: 'actor-unknown' })
+  })
+
+  it('AC-129: a backward clock step closes an open window (FR-125)', () => {
+    const { guard, clock } = harness()
+    guard.evaluate(v2({ event_id: 'e1' }))
+    clock.set(clock.nowMs() - testConfig().quietWindowMs - 1)
+    expect(guard.evaluate(v2({ event_id: 'e2' })).outcome).toBe('forward')
+  })
+})
+
+describe('FR-105 / AC-126: a failed forward gives its state back', () => {
+  it('retract clears the seen entry, so a retry forwards again', () => {
+    const { guard } = harness()
+    const decision = guard.evaluate(v2({ event_id: 'e1' }))
+    expect(guard.evaluate(v2({ event_id: 'e1' }))).toMatchObject({ reason: 'duplicate-event' })
+    decision.retract()
+    expect(guard.debugEntry('e1')).toBeUndefined()
+    expect(guard.evaluate(v2({ event_id: 'e1' })).outcome).toBe('forward')
+  })
+
+  it('retract clears the window this event opened', () => {
+    const { guard } = harness()
+    const decision = guard.evaluate(v2({ event_id: 'e1' }))
+    decision.retract()
+    expect(guard.evaluate(v2({ event_id: 'e2' })).outcome).toBe('forward')
+  })
+
+  it('retract does not close a window another event owns', () => {
+    const { guard, clock } = harness()
+    const first = guard.evaluate(v2({ event_id: 'e1' }))
+    clock.advance(testConfig().quietWindowMs + 1)
+    const second = guard.evaluate(v2({ event_id: 'e2' }))
+    first.retract()
+    expect(guard.evaluate(v2({ event_id: 'e3' }))).toMatchObject({ reason: 'quiet-window' })
+    // A different ticket is unaffected — and it needs its own event_id, because
+    // 'e3' is already recorded as seen.
+    second.commit()
+    expect(guard.evaluate(v2({ event_id: 'e4', ticket: TICKET_B })).outcome).toBe('forward')
+  })
+
+  it('commit leaves the state in place', () => {
+    const { guard } = harness()
+    guard.evaluate(v2({ event_id: 'e1' })).commit()
+    expect(guard.evaluate(v2({ event_id: 'e1' }))).toMatchObject({ reason: 'duplicate-event' })
+  })
+})
