@@ -139,6 +139,7 @@ async function acceptAndForward(
       reason: decision.reason ?? 'rule-denied',
       warnings,
       duration_ms: elapsed(now, startedAt),
+      body: payload,
     })
     return reply.code(202).send({ accepted: true })
   }
@@ -155,6 +156,8 @@ async function acceptAndForward(
     upstream_status: result.status,
     upstream: summarize(result),
     duration_ms: elapsed(now, startedAt),
+    // The logger drops this unless LOG_BODIES is opted in (FR-009).
+    body: payload,
   })
   return reply.code(202).send({ accepted: true })
 }
