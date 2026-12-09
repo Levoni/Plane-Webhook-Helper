@@ -1,0 +1,17 @@
+node_modules
+dist
+coverage
+.git
+.gitignore
+.agents
+.env
+.env.*
+Doc
+tests
+PLAN.md
+Spec.md
+intent.md
+*.log
+Dockerfile
+.dockerignore
+compose

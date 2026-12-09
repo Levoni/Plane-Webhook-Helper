@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest'
+
+import { describeConfig, loadConfig } from '../src/config.js'
+import { createLogger, type DeliveryRecord } from '../src/logging.js'
+
+const base: DeliveryRecord = {
+  outcome: 'forwarded',
+  plane_delivery_id: 'plane-delivery-1',
+  event: 'workitem.updated',
+  event_id: 'event-1',
+  delivery_id: 'body-delivery-1',
+  work_item_id: 'issue-1',
+  project_id: 'project-1',
+  received_at: '2026-12-08T10:00:00.000Z',
+  duration_ms: 12,
+}
+
+function capture(options?: { logLevel?: 'info' | 'debug'; logBodies?: boolean }) {
+  const lines: Record<string, unknown>[] = []
+  const logger = createLogger(
+    (line) => {
+      lines.push(JSON.parse(line) as Record<string, unknown>)
+    },
+    { logLevel: options?.logLevel ?? 'info', logBodies: options?.logBodies ?? false },
+  )
+  return { lines, logger }
+}
+
+describe('logger.delivery', () => {
+  it('emits one JSON line per delivery with every FR-009 field', () => {
+    const { lines, logger } = capture()
+    logger.delivery({
+      ...base,
+      upstream_status: 200,
+      upstream: { received: true, matched: 1, runs_created: 1, conversations_continued: 0 },
+    })
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toEqual({
+      level: 'info',
+      message: 'delivery',
+      outcome: 'forwarded',
+      plane_delivery_id: 'plane-delivery-1',
+      event: 'workitem.updated',
+      event_id: 'event-1',
+      delivery_id: 'body-delivery-1',
+      work_item_id: 'issue-1',
+      project_id: 'project-1',
+      received_at: '2026-12-08T10:00:00.000Z',
+      duration_ms: 12,
+      upstream_status: 200,
+      upstream: { received: true, matched: 1, runs_created: 1, conversations_continued: 0 },
+    })
+  })
+
+  it('logs a forwarded delivery at info level', () => {
+    const { lines, logger } = capture()
+    logger.delivery(base)
+    expect(lines[0]?.level).toBe('info')
+  })
+
+  it('logs rejections and drops at warn level with the reason', () => {
+    const { lines, logger } = capture()
+    logger.delivery({ ...base, outcome: 'rejected(auth)', reason: 'missing-signature' })
+    logger.delivery({
+      ...base,
+      outcome: 'dropped(upstream-timeout)',
+      reason: 'forward timed out after 200ms',
+    })
+    expect(lines.map((line) => [line.level, line.outcome, line.reason])).toEqual([
+      ['warn', 'rejected(auth)', 'missing-signature'],
+      ['warn', 'dropped(upstream-timeout)', 'forward timed out after 200ms'],
+    ])
+  })
+
+  it('omits the payload body unless body logging is opted in', () => {
+    const off = capture()
+    off.logger.delivery({ ...base, body: { secret_ticket_text: 'do not log' } })
+    expect(JSON.stringify(off.lines)).not.toContain('do not log')
+
+    const on = capture({ logBodies: true })
+    on.logger.delivery({ ...base, body: { ticket: 'log me' } })
+    expect(JSON.stringify(on.lines)).toContain('log me')
+  })
+
+  it('emits payload warnings as their own warn line', () => {
+    const { lines, logger } = capture()
+    logger.warn('payload-warning', { reason: 'event_id-missing', plane_delivery_id: 'p1' })
+    expect(lines[0]).toEqual({
+      level: 'warn',
+      message: 'payload-warning',
+      reason: 'event_id-missing',
+      plane_delivery_id: 'p1',
+    })
+  })
+
+  it('suppresses debug lines at info level', () => {
+    const { lines, logger } = capture({ logLevel: 'info' })
+    logger.debug('raw-body', { bytes: 10 })
+    expect(lines).toHaveLength(0)
+  })
+
+  it('emits debug lines at debug level', () => {
+    const { lines, logger } = capture({ logLevel: 'debug' })
+    logger.debug('raw-body', { bytes: 10 })
+    expect(lines[0]).toEqual({ level: 'debug', message: 'raw-body', bytes: 10 })
+  })
+})
+
+describe('logger.startup', () => {
+  it('logs effective non-secret settings and secret presence only', () => {
+    const { lines, logger } = capture()
+    const config = loadConfig({
+      PORT: '8080',
+      OPENHANDS_URL: 'http://upstream.test/events/plane-selfhosted',
+      PLANE_WEBHOOK_SECRET: 'super-secret-inbound',
+      OPENHANDS_WEBHOOK_SECRET: 'super-secret-outbound',
+    })
+    logger.startup(describeConfig(config))
+    expect(lines).toHaveLength(1)
+    const line = lines[0] as { level: string; message: string; config: Record<string, unknown> }
+    expect(line.level).toBe('info')
+    expect(line.message).toBe('startup')
+    expect(line.config.webhookPath).toBe('/plane')
+    expect(line.config.healthPath).toBe('/healthz')
+    expect(line.config.forwardTimeoutMs).toBe(5000)
+    expect(line.config.maxBodyBytes).toBe(1048576)
+    expect(line.config.failureThreshold).toBe(3)
+    expect(line.config.secrets).toEqual({
+      planeWebhookSecret: true,
+      openHandsWebhookSecret: true,
+    })
+    expect(JSON.stringify(lines)).not.toContain('super-secret-inbound')
+    expect(JSON.stringify(lines)).not.toContain('super-secret-outbound')
+  })
+})

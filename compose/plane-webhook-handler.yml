@@ -1,0 +1,43 @@
+# Standalone compose file for the Plane webhook handler.
+# Plane and OpenHands are NOT defined here — the handler joins Plane's network.
+# Verify the network name with `docker network ls` before the first up.
+services:
+  plane-webhook-handler:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # Node must not be PID 1: SIGTERM has to reach it so in-flight forwards can
+    # finish before the container stops.
+    init: true
+    mem_limit: 128m
+    pids_limit: 128
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      PORT: '8080'
+      HOST: '0.0.0.0'
+      WEBHOOK_PATH: '/plane'
+      HEALTH_PATH: '/healthz'
+      OPENHANDS_URL: ${OPENHANDS_URL:?set OPENHANDS_URL in compose/.env}
+      PLANE_WEBHOOK_SECRET: ${PLANE_WEBHOOK_SECRET:?set PLANE_WEBHOOK_SECRET in compose/.env}
+      OPENHANDS_WEBHOOK_SECRET: ${OPENHANDS_WEBHOOK_SECRET:?set OPENHANDS_WEBHOOK_SECRET in compose/.env}
+      FORWARD_TIMEOUT_MS: '5000'
+      MAX_BODY_BYTES: '1048576'
+      FAILURE_THRESHOLD: '3'
+      LOG_LEVEL: 'info'
+      LOG_BODIES: 'false'
+    networks:
+      - plane
+    # Deliberately no `ports:` — the handler must not be reachable from outside
+    # the host (Spec §12). Plane and OpenHands reach it by container DNS.
+
+networks:
+  plane:
+    name: plane_default
+    external: true

@@ -1,0 +1,29 @@
+{
+  "event": "issue",
+  "action": "updated",
+  "data": {
+    "id": "709afc6a-4b8a-4b66-9c74-0c05a62ae19c",
+    "labels": [
+      { "id": "da2906b4-2183-48eb-b0d3-d445673f9940", "name": "test", "color": "#9900EF" }
+    ],
+    "state": { "id": "7f37e150-905d-4800-933b-517a0642203d", "name": "Todo", "group": "unstarted" },
+    "description_html": "<p>body</p>",
+    "description_stripped": "body",
+    "created_by": "5718884f-b306-4c73-9799-9b4732abdeb7",
+    "updated_by": "5718884f-b306-4c73-9799-9b4732abdeb7",
+    "project": "36563f2b-b8d0-40dd-9511-ad776f387342"
+  },
+  "activity": {
+    "field": "label_ids",
+    "new_value": ["da2906b4-2183-48eb-b0d3-d445673f9940"],
+    "old_value": [],
+    "actor": {
+      "id": "5718884f-b306-4c73-9799-9b4732abdeb7",
+      "first_name": "Levon",
+      "email": "levon@example.test",
+      "display_name": "levonswenson"
+    },
+    "new_identifier": "b5ac4004-0000-0000-0000-000000000000"
+  },
+  "triggered_via": null
+}
