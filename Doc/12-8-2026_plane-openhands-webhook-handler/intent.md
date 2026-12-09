@@ -1,6 +1,6 @@
 # Product Intent: Plane → OpenHands Webhook Handler
 
-Source: Plane work item `AUTOAGENT-2` "Create Webhook handler" (project *Auto AI Agent*).
+Source: Plane work item `AUTOAGENT-2` "Create Webhook handler" (project _Auto AI Agent_).
 
 ## 1. Why This Product Exists
 

@@ -28,20 +28,20 @@
 
 **File structure** (created by this plan; each file has one responsibility):
 
-| Path | Responsibility |
-|---|---|
-| `src/config.ts` | Read/validate all settings from `process.env`; fail fast naming the missing setting; produce a secret-free config summary (FR-011) |
-| `src/signature.ts` | HMAC-SHA256 hex sign/verify over exact bytes, constant-time compare (FR-002, FR-006) |
-| `src/payload.ts` | Parse raw bytes to a JSON object; classify body failures; classify unusable `event_id`; extract identity fields (FR-003, FR-005, §7) |
-| `src/decision.ts` | The FR-014 seam — the only place a future filter/dedup rule can deny a delivery |
-| `src/failure-tracker.ts` | Consecutive forward-failure counter + health snapshot (FR-010, FR-016) |
-| `src/forwarder.ts` | Serialize once, sign those bytes, POST with bounded timeout, classify the outcome, read OpenHands' response body (FR-006, FR-007, FR-015, FR-017) |
-| `src/logging.ts` | Structured single-line delivery log with the FR-009 field set; level and body-logging policy; startup summary (§8, §15) |
-| `src/app.ts` | HTTP wiring: routes, raw-byte capture under the cap, check order, status codes, outcome mapping (FR-001, FR-004, FR-008, FR-009, FR-010, FR-014) |
-| `src/server.ts` | Composition root: config → logger → app → listen |
-| `tests/helpers/*.ts` | Test config factory, capturing logger, fetch stubs, signing helper |
-| `tests/fixtures/*` | Recorded Plane payload bytes + precomputed signature |
-| `Dockerfile`, `.dockerignore`, `compose/plane-webhook-handler.yml`, `.env.example` | Deployment contract (AC-011, AC-016) |
+| Path                                                                               | Responsibility                                                                                                                                    |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/config.ts`                                                                    | Read/validate all settings from `process.env`; fail fast naming the missing setting; produce a secret-free config summary (FR-011)                |
+| `src/signature.ts`                                                                 | HMAC-SHA256 hex sign/verify over exact bytes, constant-time compare (FR-002, FR-006)                                                              |
+| `src/payload.ts`                                                                   | Parse raw bytes to a JSON object; classify body failures; classify unusable `event_id`; extract identity fields (FR-003, FR-005, §7)              |
+| `src/decision.ts`                                                                  | The FR-014 seam — the only place a future filter/dedup rule can deny a delivery                                                                   |
+| `src/failure-tracker.ts`                                                           | Consecutive forward-failure counter + health snapshot (FR-010, FR-016)                                                                            |
+| `src/forwarder.ts`                                                                 | Serialize once, sign those bytes, POST with bounded timeout, classify the outcome, read OpenHands' response body (FR-006, FR-007, FR-015, FR-017) |
+| `src/logging.ts`                                                                   | Structured single-line delivery log with the FR-009 field set; level and body-logging policy; startup summary (§8, §15)                           |
+| `src/app.ts`                                                                       | HTTP wiring: routes, raw-byte capture under the cap, check order, status codes, outcome mapping (FR-001, FR-004, FR-008, FR-009, FR-010, FR-014)  |
+| `src/server.ts`                                                                    | Composition root: config → logger → app → listen                                                                                                  |
+| `tests/helpers/*.ts`                                                               | Test config factory, capturing logger, fetch stubs, signing helper                                                                                |
+| `tests/fixtures/*`                                                                 | Recorded Plane payload bytes + precomputed signature                                                                                              |
+| `Dockerfile`, `.dockerignore`, `compose/plane-webhook-handler.yml`, `.env.example` | Deployment contract (AC-011, AC-016)                                                                                                              |
 
 **Conventions used by every task:**
 
@@ -310,17 +310,15 @@ describe('loadConfig', () => {
     })
   })
 
-  it.each([
-    'PORT',
-    'OPENHANDS_URL',
-    'PLANE_WEBHOOK_SECRET',
-    'OPENHANDS_WEBHOOK_SECRET',
-  ])('names the missing required setting %s', (key) => {
-    const env: Record<string, string> = { ...base }
-    delete env[key]
-    expect(() => loadConfig(env)).toThrowError(ConfigError)
-    expect(() => loadConfig(env)).toThrowError(new RegExp(`Missing required setting: ${key}`))
-  })
+  it.each(['PORT', 'OPENHANDS_URL', 'PLANE_WEBHOOK_SECRET', 'OPENHANDS_WEBHOOK_SECRET'])(
+    'names the missing required setting %s',
+    (key) => {
+      const env: Record<string, string> = { ...base }
+      delete env[key]
+      expect(() => loadConfig(env)).toThrowError(ConfigError)
+      expect(() => loadConfig(env)).toThrowError(new RegExp(`Missing required setting: ${key}`))
+    },
+  )
 
   it('treats an empty required value as missing', () => {
     expect(() => loadConfig({ ...base, PLANE_WEBHOOK_SECRET: '' })).toThrowError(
@@ -730,7 +728,9 @@ git commit -m "feat: verify and produce Plane HMAC signatures in constant time" 
   "action": "updated",
   "data": {
     "id": "709afc6a-4b8a-4b66-9c74-0c05a62ae19c",
-    "labels": [{ "id": "da2906b4-2183-48eb-b0d3-d445673f9940", "name": "test", "color": "#9900EF" }],
+    "labels": [
+      { "id": "da2906b4-2183-48eb-b0d3-d445673f9940", "name": "test", "color": "#9900EF" }
+    ],
     "state": { "id": "7f37e150-905d-4800-933b-517a0642203d", "name": "Todo", "group": "unstarted" },
     "description_html": "<p>body</p>",
     "description_stripped": "body",
@@ -802,7 +802,9 @@ describe('parsePayload', () => {
 
   it('keeps unknown fields (FR-004 semantic equality)', () => {
     const payload = parsed('plane-v2-delivery.json')
-    expect(JSON.parse(JSON.stringify(payload))).toEqual(JSON.parse(fixture('plane-v2-delivery.json').toString('utf8')))
+    expect(JSON.parse(JSON.stringify(payload))).toEqual(
+      JSON.parse(fixture('plane-v2-delivery.json').toString('utf8')),
+    )
   })
 })
 
@@ -824,7 +826,9 @@ describe('eventIdProblem', () => {
   })
 
   it(`flags an event_id longer than ${MAX_EVENT_ID_LENGTH} chars`, () => {
-    expect(eventIdProblem({ event_id: 'x'.repeat(MAX_EVENT_ID_LENGTH + 1) })).toBe('event_id-too-long')
+    expect(eventIdProblem({ event_id: 'x'.repeat(MAX_EVENT_ID_LENGTH + 1) })).toBe(
+      'event_id-too-long',
+    )
   })
 
   it('flags the Shape B fixture, which carries no event_id', () => {
@@ -870,9 +874,7 @@ export type JsonObject = Record<string, unknown>
 
 export type ParseFailure = 'empty' | 'invalid-json' | 'not-an-object'
 
-export type ParseResult =
-  | { ok: true; payload: JsonObject }
-  | { ok: false; reason: ParseFailure }
+export type ParseResult = { ok: true; payload: JsonObject } | { ok: false; reason: ParseFailure }
 
 /** OpenHands requires the value of `event_id_expr` to be a non-empty string of at most 255 chars. */
 export const MAX_EVENT_ID_LENGTH = 255
@@ -913,7 +915,8 @@ export interface DeliveryIds {
  * record without a renaming step.
  */
 export function deliveryIds(payload: JsonObject): DeliveryIds {
-  const data = typeof payload.data === 'object' && payload.data !== null ? (payload.data as JsonObject) : {}
+  const data =
+    typeof payload.data === 'object' && payload.data !== null ? (payload.data as JsonObject) : {}
   return {
     event_id: asString(payload.event_id),
     delivery_id: asString(payload.delivery_id),
@@ -1185,7 +1188,8 @@ import type { HandlerConfig } from '../../src/config.js'
 
 export const TEST_PLANE_SECRET = 'test-plane-secret'
 export const TEST_OPENHANDS_SECRET = 'test-openhands-secret'
-export const TEST_UPSTREAM_URL = 'http://upstream.test/api/automation/v1/events/org/plane-selfhosted'
+export const TEST_UPSTREAM_URL =
+  'http://upstream.test/api/automation/v1/events/org/plane-selfhosted'
 
 export function testConfig(overrides: Partial<HandlerConfig> = {}): HandlerConfig {
   return {
@@ -1228,12 +1232,15 @@ export function captureLogger(options?: {
   logBodies?: boolean
 }): Captured {
   const lines: Record<string, unknown>[] = []
-  const logger = createLogger((line) => {
-    lines.push(JSON.parse(line) as Record<string, unknown>)
-  }, {
-    logLevel: options?.logLevel ?? 'info',
-    logBodies: options?.logBodies ?? false,
-  })
+  const logger = createLogger(
+    (line) => {
+      lines.push(JSON.parse(line) as Record<string, unknown>)
+    },
+    {
+      logLevel: options?.logLevel ?? 'info',
+      logBodies: options?.logBodies ?? false,
+    },
+  )
   return {
     logger,
     lines,
@@ -1269,9 +1276,12 @@ const base: DeliveryRecord = {
 
 function capture(options?: { logLevel?: 'info' | 'debug'; logBodies?: boolean }) {
   const lines: Record<string, unknown>[] = []
-  const logger = createLogger((line) => {
-    lines.push(JSON.parse(line) as Record<string, unknown>)
-  }, { logLevel: options?.logLevel ?? 'info', logBodies: options?.logBodies ?? false })
+  const logger = createLogger(
+    (line) => {
+      lines.push(JSON.parse(line) as Record<string, unknown>)
+    },
+    { logLevel: options?.logLevel ?? 'info', logBodies: options?.logBodies ?? false },
+  )
   return { lines, logger }
 }
 
@@ -1612,9 +1622,7 @@ describe('forwardPayload', () => {
     await forwardPayload(payload, testConfig(), fetchImpl)
     const sent = requests[0]
     if (!sent) throw new Error('no request captured')
-    const recomputed = createHmac('sha256', TEST_OPENHANDS_SECRET)
-      .update(sent.body)
-      .digest('hex')
+    const recomputed = createHmac('sha256', TEST_OPENHANDS_SECRET).update(sent.body).digest('hex')
     expect(sent.headers[SIGNATURE_HEADER]).toBe(recomputed)
   })
 
@@ -1779,7 +1787,8 @@ async function send(
     })
     return { kind: 'response', response }
   } catch (error: unknown) {
-    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+    const timedOut =
+      error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
     return {
       kind: 'error',
       result: {
@@ -1899,7 +1908,12 @@ const JSON_HEADERS = { 'content-type': 'application/json' }
 describe('AC-001: a valid delivery is forwarded', () => {
   it('returns 202, forwards once, and logs one forwarded line', async () => {
     const body = await fixture('plane-v2-delivery.json')
-    const app = buildTestApp({ upstream: { status: 200, body: '{"received":true,"matched":1,"runs_created":["run-1"],"conversations_continued":[]}' } })
+    const app = buildTestApp({
+      upstream: {
+        status: 200,
+        body: '{"received":true,"matched":1,"runs_created":["run-1"],"conversations_continued":[]}',
+      },
+    })
     const response = await app.app.inject({
       method: 'POST',
       url: '/plane',
@@ -1920,7 +1934,10 @@ describe('AC-001: a valid delivery is forwarded', () => {
     const response = await app.app.inject({
       method: 'POST',
       url: '/plane',
-      headers: { ...JSON_HEADERS, 'x-plane-signature': `sha256=${signBody(body, TEST_PLANE_SECRET)}` },
+      headers: {
+        ...JSON_HEADERS,
+        'x-plane-signature': `sha256=${signBody(body, TEST_PLANE_SECRET)}`,
+      },
       body,
     })
     expect(response.statusCode).toBe(202)
@@ -1932,10 +1949,18 @@ describe('AC-004: unauthenticated deliveries are rejected', () => {
   it('401s and does not forward when the signature header is missing', async () => {
     const body = await fixture('plane-v2-delivery.json')
     const app = buildTestApp()
-    const response = await app.app.inject({ method: 'POST', url: '/plane', headers: JSON_HEADERS, body })
+    const response = await app.app.inject({
+      method: 'POST',
+      url: '/plane',
+      headers: JSON_HEADERS,
+      body,
+    })
     expect(response.statusCode).toBe(401)
     expect(app.requests).toHaveLength(0)
-    expect(app.logger.deliveries[0]).toMatchObject({ outcome: 'rejected(auth)', reason: 'missing-signature' })
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'rejected(auth)',
+      reason: 'missing-signature',
+    })
     await app.app.close()
   })
 
@@ -1946,10 +1971,16 @@ describe('AC-004: unauthenticated deliveries are rejected', () => {
       method: 'POST',
       url: '/plane',
       headers: { ...JSON_HEADERS, 'x-plane-signature': signBody(body, TEST_PLANE_SECRET) },
-      body: Buffer.from(body.toString('utf8').replace('workitem.updated', 'workitem.created'), 'utf8'),
+      body: Buffer.from(
+        body.toString('utf8').replace('workitem.updated', 'workitem.created'),
+        'utf8',
+      ),
     })
     expect(response.statusCode).toBe(401)
-    expect(app.logger.deliveries[0]).toMatchObject({ outcome: 'rejected(auth)', reason: 'signature-mismatch' })
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'rejected(auth)',
+      reason: 'signature-mismatch',
+    })
     await app.app.close()
   })
 
@@ -1992,7 +2023,10 @@ describe('AC-005: malformed and oversized requests are rejected before forwardin
       body,
     })
     expect(response.statusCode).toBe(400)
-    expect(app.logger.deliveries[0]).toMatchObject({ outcome: 'rejected(body)', reason: 'invalid-json' })
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'rejected(body)',
+      reason: 'invalid-json',
+    })
     await app.app.close()
   })
 
@@ -2006,7 +2040,10 @@ describe('AC-005: malformed and oversized requests are rejected before forwardin
       body,
     })
     expect(response.statusCode).toBe(400)
-    expect(app.logger.deliveries[0]).toMatchObject({ outcome: 'rejected(body)', reason: 'not-an-object' })
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'rejected(body)',
+      reason: 'not-an-object',
+    })
     await app.app.close()
   })
 
@@ -2021,7 +2058,10 @@ describe('AC-005: malformed and oversized requests are rejected before forwardin
     })
     expect(response.statusCode).toBe(413)
     expect(app.requests).toHaveLength(0)
-    expect(app.logger.deliveries[0]).toMatchObject({ outcome: 'rejected(body)', reason: 'body-too-large' })
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'rejected(body)',
+      reason: 'body-too-large',
+    })
     await app.app.close()
   })
 
@@ -2044,12 +2084,18 @@ describe('AC-005: malformed and oversized requests are rejected before forwardin
     const response = await app.app.inject({
       method: 'POST',
       url: '/plane',
-      headers: { 'content-type': 'text/plain', 'x-plane-signature': signBody(body, TEST_PLANE_SECRET) },
+      headers: {
+        'content-type': 'text/plain',
+        'x-plane-signature': signBody(body, TEST_PLANE_SECRET),
+      },
       body,
     })
     expect(response.statusCode).toBe(415)
     expect(app.requests).toHaveLength(0)
-    expect(app.logger.deliveries[0]).toMatchObject({ outcome: 'rejected(body)', reason: 'unsupported-media-type' })
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'rejected(body)',
+      reason: 'unsupported-media-type',
+    })
     await app.app.close()
   })
 
@@ -2141,11 +2187,7 @@ import Fastify, {
 import type { HandlerConfig } from './config.js'
 import { decide, type Decision } from './decision.js'
 import { FailureTracker } from './failure-tracker.js'
-import {
-  forwardPayload,
-  type FetchLike,
-  type ForwardResult,
-} from './forwarder.js'
+import { forwardPayload, type FetchLike, type ForwardResult } from './forwarder.js'
 import type { Logger, UpstreamSummary } from './logging.js'
 import { deliveryIds, eventIdProblem, parsePayload } from './payload.js'
 import { verifyPlaneSignature } from './signature.js'
@@ -2194,7 +2236,8 @@ export function buildApp(deps: AppDeps): AppHandles {
   app.route({
     method: ['GET', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     url: deps.config.webhookPath,
-    handler: async (request, reply) => rejectRequest(deps, request, reply, 405, 'method-not-allowed'),
+    handler: async (request, reply) =>
+      rejectRequest(deps, request, reply, 405, 'method-not-allowed'),
   })
 
   app.post(deps.config.webhookPath, async (request, reply) =>
@@ -2302,7 +2345,10 @@ function payloadWarnings(
 ): string[] {
   const problem = eventIdProblem(payload)
   if (problem === null) return []
-  deps.logger.warn('payload-warning', { reason: problem, plane_delivery_id: record.plane_delivery_id })
+  deps.logger.warn('payload-warning', {
+    reason: problem,
+    plane_delivery_id: record.plane_delivery_id,
+  })
   return [problem]
 }
 
@@ -2363,7 +2409,9 @@ function summarize(result: ForwardResult): UpstreamSummary | undefined {
   return {
     received: result.body.received,
     matched: typeof result.body.matched === 'number' ? result.body.matched : null,
-    runs_created: Array.isArray(result.body.runs_created) ? result.body.runs_created.length : undefined,
+    runs_created: Array.isArray(result.body.runs_created)
+      ? result.body.runs_created.length
+      : undefined,
     conversations_continued: Array.isArray(result.body.conversations_continued)
       ? result.body.conversations_continued.length
       : undefined,
@@ -2587,12 +2635,19 @@ describe('AC-009: the health endpoint degrades', () => {
 describe('AC-013: a payload with no usable event_id is flagged, not blocked', () => {
   it('warns, forwards, and records the upstream 400 for the Shape B fixture', async () => {
     const body = await fixture('plane-shape-b.json')
-    const app = buildTestApp({ upstream: { status: 400, body: '{"detail":"Invalid body delivery ID"}' } })
+    const app = buildTestApp({
+      upstream: { status: 400, body: '{"detail":"Invalid body delivery ID"}' },
+    })
     const response = await postDelivery(app, body)
     expect(response.statusCode).toBe(202)
     expect(app.requests).toHaveLength(1)
     expect(app.logger.lines.filter((line) => line.message === 'payload-warning')).toEqual([
-      { level: 'warn', message: 'payload-warning', reason: 'event_id-missing', plane_delivery_id: null },
+      {
+        level: 'warn',
+        message: 'payload-warning',
+        reason: 'event_id-missing',
+        plane_delivery_id: null,
+      },
     ])
     expect(app.logger.deliveries[0]).toMatchObject({
       outcome: 'dropped(upstream-status)',
@@ -2627,7 +2682,10 @@ describe('FR-014: the decision seam', () => {
     const response = await postDelivery(app, body)
     expect(response.statusCode).toBe(202)
     expect(app.requests).toHaveLength(0)
-    expect(app.logger.deliveries[0]).toMatchObject({ outcome: 'dropped(rule)', reason: 'label-mismatch' })
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'dropped(rule)',
+      reason: 'label-mismatch',
+    })
     await app.app.close()
   })
 
@@ -2720,7 +2778,11 @@ import { describe, expect, it } from 'vitest'
 
 import { signBody } from '../src/signature.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
-import { TEST_OPENHANDS_SECRET, TEST_PLANE_SECRET, TEST_UPSTREAM_URL } from './helpers/testConfig.js'
+import {
+  TEST_OPENHANDS_SECRET,
+  TEST_PLANE_SECRET,
+  TEST_UPSTREAM_URL,
+} from './helpers/testConfig.js'
 
 const fixtureBytes = await readFile(new URL('../fixtures/plane-v2-delivery.json', import.meta.url))
 const fixturePayload = JSON.parse(fixtureBytes.toString('utf8')) as Record<string, unknown>
@@ -2772,7 +2834,9 @@ describe('AC-003: the payload arrives at OpenHands unchanged', () => {
   it('nested objects and arrays survive the decode/re-encode round trip', async () => {
     const { app, sent } = await deliver()
     const forwarded = JSON.parse(sent.body.toString('utf8')) as Record<string, unknown>
-    expect(forwarded.previous_attributes).toEqual({ state_id: 'a744efc0-fc73-446d-bee0-dca96fb3f922' })
+    expect(forwarded.previous_attributes).toEqual({
+      state_id: 'a744efc0-fc73-446d-bee0-dca96fb3f922',
+    })
     expect((forwarded.data as Record<string, unknown>).assignee_ids).toEqual([
       '5718884f-b306-4c73-9799-9b4732abdeb7',
     ])
@@ -2803,7 +2867,11 @@ describe('AC-014: the outbound signature covers the transmitted bytes', () => {
 describe('AC-017: the outbound header set', () => {
   it('sends content-type, the signature header, and a static user agent, and nothing Plane-scoped', async () => {
     const { app, sent } = await deliver()
-    expect(Object.keys(sent.headers).sort()).toEqual(['content-type', 'user-agent', 'x-plane-signature'])
+    expect(Object.keys(sent.headers).sort()).toEqual([
+      'content-type',
+      'user-agent',
+      'x-plane-signature',
+    ])
     expect(sent.headers['content-type']).toBe('application/json')
     expect(sent.headers['user-agent']).toBe('plane-webhook-handler-test')
     expect(sent.headers).not.toHaveProperty('x-plane-delivery')
@@ -2851,7 +2919,10 @@ describe('AC-018: one log line per delivery carries every FR-009 field', () => {
     await app.app.inject({
       method: 'POST',
       url: '/plane',
-      headers: { 'content-type': 'application/json', 'x-plane-signature': signBody(fixtureBytes, TEST_PLANE_SECRET) },
+      headers: {
+        'content-type': 'application/json',
+        'x-plane-signature': signBody(fixtureBytes, TEST_PLANE_SECRET),
+      },
       body: fixtureBytes,
     })
     expect(JSON.stringify(app.logger.lines)).toContain('connection test')
@@ -2945,7 +3016,10 @@ describe('AC-005b: an oversized chunked body is refused without reading the whol
     expect(result.statusCode).toBe(413)
     expect(result.bytesWritten).toBeLessThanOrEqual(2 * CHUNK_BYTES + 512)
     expect(requests).toHaveLength(0)
-    expect(logger.deliveries[0]).toMatchObject({ outcome: 'rejected(body)', reason: 'body-too-large' })
+    expect(logger.deliveries[0]).toMatchObject({
+      outcome: 'rejected(body)',
+      reason: 'body-too-large',
+    })
   })
 })
 ```
@@ -3123,18 +3197,18 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      PORT: "8080"
-      HOST: "0.0.0.0"
-      WEBHOOK_PATH: "/plane"
-      HEALTH_PATH: "/healthz"
+      PORT: '8080'
+      HOST: '0.0.0.0'
+      WEBHOOK_PATH: '/plane'
+      HEALTH_PATH: '/healthz'
       OPENHANDS_URL: ${OPENHANDS_URL:?set OPENHANDS_URL in compose/.env}
       PLANE_WEBHOOK_SECRET: ${PLANE_WEBHOOK_SECRET:?set PLANE_WEBHOOK_SECRET in compose/.env}
       OPENHANDS_WEBHOOK_SECRET: ${OPENHANDS_WEBHOOK_SECRET:?set OPENHANDS_WEBHOOK_SECRET in compose/.env}
-      FORWARD_TIMEOUT_MS: "5000"
-      MAX_BODY_BYTES: "1048576"
-      FAILURE_THRESHOLD: "3"
-      LOG_LEVEL: "info"
-      LOG_BODIES: "false"
+      FORWARD_TIMEOUT_MS: '5000'
+      MAX_BODY_BYTES: '1048576'
+      FAILURE_THRESHOLD: '3'
+      LOG_LEVEL: 'info'
+      LOG_BODIES: 'false'
     networks:
       - plane
     # Deliberately no `ports:` — the handler must not be reachable from outside
@@ -3264,28 +3338,28 @@ git branch -d feat/webhook-handler
 
 ## Spec coverage map
 
-| Spec item | Task(s) |
-| --- | --- |
-| FR-001 receive POST on configured path | 8 |
-| FR-002 verify Plane HMAC (constant time) | 2, 8 |
-| FR-003 reject unauthenticated (401) | 8 |
-| FR-004 decode then re-encode preserving fields | 3, 7, 10 |
-| FR-005 forward to configured OpenHands URL | 1, 7, 8 |
-| FR-006 sign the exact transmitted bytes | 2, 7, 10 |
-| FR-007 bounded forward timeout | 1, 7, 9 |
-| FR-008 always ack Plane with 2xx for authentic deliveries | 8, 9 |
-| FR-009 one structured log line per delivery | 6, 8, 9, 10 |
-| FR-010 health endpoint, always 200 | 5, 8, 9 |
-| FR-011 reject malformed/oversized/wrong-type bodies | 3, 8, 10 |
-| FR-012 no persistence, stateless restart | 11, 12 |
-| FR-013 single process, no queue | 8, 11 |
-| FR-014 decision seam (code-review verified) | 4, 9 |
-| FR-015 read and log OpenHands' response | 7, 8, 9 |
-| FR-016 consecutive-failure counter | 5, 8, 9 |
-| FR-017 outbound header set | 7, 10 |
-| AC-001..AC-018 | 8 (001, 004, 005, 015), 9 (002, 006, 007, 008, 009, 012, 013), 10 (003, 005b, 014, 017, 018), 12 (010, 016), 11 (011) |
-| §15 startup line | 6, 11 |
-| §16 compose hardening | 12 |
+| Spec item                                                 | Task(s)                                                                                                               |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| FR-001 receive POST on configured path                    | 8                                                                                                                     |
+| FR-002 verify Plane HMAC (constant time)                  | 2, 8                                                                                                                  |
+| FR-003 reject unauthenticated (401)                       | 8                                                                                                                     |
+| FR-004 decode then re-encode preserving fields            | 3, 7, 10                                                                                                              |
+| FR-005 forward to configured OpenHands URL                | 1, 7, 8                                                                                                               |
+| FR-006 sign the exact transmitted bytes                   | 2, 7, 10                                                                                                              |
+| FR-007 bounded forward timeout                            | 1, 7, 9                                                                                                               |
+| FR-008 always ack Plane with 2xx for authentic deliveries | 8, 9                                                                                                                  |
+| FR-009 one structured log line per delivery               | 6, 8, 9, 10                                                                                                           |
+| FR-010 health endpoint, always 200                        | 5, 8, 9                                                                                                               |
+| FR-011 reject malformed/oversized/wrong-type bodies       | 3, 8, 10                                                                                                              |
+| FR-012 no persistence, stateless restart                  | 11, 12                                                                                                                |
+| FR-013 single process, no queue                           | 8, 11                                                                                                                 |
+| FR-014 decision seam (code-review verified)               | 4, 9                                                                                                                  |
+| FR-015 read and log OpenHands' response                   | 7, 8, 9                                                                                                               |
+| FR-016 consecutive-failure counter                        | 5, 8, 9                                                                                                               |
+| FR-017 outbound header set                                | 7, 10                                                                                                                 |
+| AC-001..AC-018                                            | 8 (001, 004, 005, 015), 9 (002, 006, 007, 008, 009, 012, 013), 10 (003, 005b, 014, 017, 018), 12 (010, 016), 11 (011) |
+| §15 startup line                                          | 6, 11                                                                                                                 |
+| §16 compose hardening                                     | 12                                                                                                                    |
 
 ## Out of scope for this plan
 

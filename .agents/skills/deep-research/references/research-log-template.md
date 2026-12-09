@@ -28,6 +28,7 @@ Record meaningful searches, source reviews, discoveries, decisions, and follow-u
 ## Research cycle summaries
 
 ### Cycle 1 — Initial discovery
+
 - Objective:
 - Main findings:
 - New leads:
@@ -36,13 +37,14 @@ Record meaningful searches, source reviews, discoveries, decisions, and follow-u
 
 ## Branch status
 
-| Branch | Objective | Status | Key claim IDs | Open questions | Next action |
-|---|---|---|---|---|---|
-| [branch] | [objective] | [pending / active / closed] | [C001] | [questions] | [action] |
+| Branch   | Objective   | Status                      | Key claim IDs | Open questions | Next action |
+| -------- | ----------- | --------------------------- | ------------- | -------------- | ----------- |
+| [branch] | [objective] | [pending / active / closed] | [C001]        | [questions]    | [action]    |
 
 ## Saturation assessments
 
 ### Assessment [number]
+
 - **Status:** [Not saturated / Approaching saturation / Saturated within scope / Stopped by constraint]
 - **Branches adequately covered:**
 - **Important gaps remaining:**

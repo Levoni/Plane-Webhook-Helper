@@ -4,7 +4,7 @@ description: Conducts evidence-driven research using user-provided sources and b
 compatibility: Pi coding agent with filesystem access and a web-search/page-fetch tool or extension for external research. Capabilities vary by installation; inspect available tools before use.
 metadata:
   category: research
-  version: "1.0"
+  version: '1.0'
 ---
 
 # Evidence-Driven Research
@@ -44,6 +44,7 @@ Create a separate directory for each research project. Unless the user specifies
 `./research/<short-topic-slug>/`
 
 Before creating files:
+
 - Check whether the directory already exists.
 - If it contains an earlier project, inspect its state and offer to resume rather than overwrite it.
 - Never overwrite user files or an existing research project without permission.
@@ -72,6 +73,7 @@ Use Pi's available file tools where possible. Use shell commands only when neede
 ### Resumability
 
 Treat the project directory as the durable research record. At the end of each meaningful work period, update `research-state.md` with:
+
 - research question and scope;
 - selected depth and source mode;
 - completed phases and branches;
@@ -88,6 +90,7 @@ When resuming, read the state, Research Log, Evidence Matrix, and source library
 ## 2. Intake and defaults
 
 Extract the following from the user's request:
+
 - primary question or objective;
 - intended use or decision context, if stated;
 - topic boundaries and subtopics;
@@ -101,6 +104,7 @@ Extract the following from the user's request:
 Ask only for information that materially changes the investigation. Otherwise make reasonable assumptions, state them briefly, and proceed.
 
 Defaults:
+
 - Depth: **Deep**.
 - User-source mode: **Supplement**.
 - Geographic scope: global where relevant.
@@ -158,6 +162,7 @@ Deliverable: structured report, Evidence Matrix, Research Log, and annotated sou
 Purpose: conduct the most complete defensible investigation reasonably achievable within the defined scope and available resources.
 
 Do everything required for Deep, plus:
+
 - investigate relevant adjacent disciplines and historical context;
 - explore competing schools of thought and hypotheses;
 - conduct deeper primary-source and citation-lineage tracing;
@@ -197,6 +202,7 @@ Generate follow-up queries from actual discoveries. Vary search terms, synonyms,
 For important claims, identify where the evidence originated.
 
 Determine whether apparently separate sources:
+
 - independently gathered evidence;
 - cite the same original study, dataset, interview, report, or press release;
 - merely repeat one another;
@@ -209,6 +215,7 @@ Represent shared origins in the Evidence Matrix or source library. Ten articles 
 Actively try to disconfirm emerging conclusions.
 
 Ask:
+
 - What is the strongest evidence against this claim?
 - What alternative explanations fit the observations?
 - Which assumptions are necessary for this conclusion?
@@ -224,6 +231,7 @@ Do not manufacture false balance. Give opposing views weight in proportion to th
 Evaluate significant claims individually. Do not infer claim reliability solely from the reputation of the publication.
 
 Use these labels:
+
 - **Very high:** strong, relevant, independent evidence with no material unresolved contradiction.
 - **High:** strong evidence; limited qualifications remain.
 - **Moderate:** evidence generally supports the claim, but meaningful limitations or uncertainty exist.
@@ -239,6 +247,7 @@ Distinguish confidence in a factual observation from confidence in a causal expl
 Determine whether further investigation is likely to materially improve the result.
 
 Assess:
+
 - coverage of important research branches;
 - verification of central claims;
 - access to primary evidence;
@@ -248,6 +257,7 @@ Assess:
 - unresolved questions that could change the conclusions.
 
 Classify the state as:
+
 - **Not saturated:** important leads or questions remain.
 - **Approaching saturation:** major issues are covered; some meaningful leads remain.
 - **Saturated within scope:** additional searches are unlikely to materially change findings.
@@ -258,6 +268,7 @@ Do not call a project saturated merely because the search budget ran out. State 
 ## 5. Research branches and hypotheses
 
 For Deep and Exhaustive research, divide complex topics into logical branches. Give each branch:
+
 - an objective;
 - specific research questions;
 - relevant sources;
@@ -299,6 +310,7 @@ For important sources, note relevant strengths, weaknesses, date, source type, a
 ### Primary-source tracing
 
 When an important secondary source makes a claim:
+
 1. Follow its references to the original study, dataset, record, or statement.
 2. Retrieve and inspect the original where possible.
 3. Check whether the secondary source represents it accurately.
@@ -314,6 +326,7 @@ Record publication dates and the dates covered by the underlying data. Distingui
 ## 7. Contradictions and uncertainty
 
 When credible sources disagree, investigate whether the difference arises from:
+
 - methodology or measurement;
 - population or sample;
 - definitions;
@@ -326,6 +339,7 @@ When credible sources disagree, investigate whether the difference arises from:
 Explain the strongest supported interpretation where possible. Otherwise preserve the disagreement and lower or qualify confidence. Do not force a resolution.
 
 Distinguish:
+
 - **Fact:** directly established by reliable evidence.
 - **Interpretation:** reasoned explanation of evidence.
 - **Hypothesis:** proposition under investigation.
@@ -343,20 +357,20 @@ The matrix records what the investigation establishes and why.
 
 Use one row per specific, assessable claim where practical. Include:
 
-| Field | Required content |
-|---|---|
-| Claim ID | Stable identifier, e.g. C001 |
-| Branch | Research branch |
-| Claim | Specific factual or interpretive statement |
-| Supporting evidence | Sources and what each supports |
-| Contradictory evidence | Sources and what each challenges |
-| Primary source | Original evidence, if found |
-| Lineage | Shared origins or citation dependencies |
-| Independence | Whether corroboration is independent |
-| Source quality | Relevant strengths and weaknesses |
-| Limitations | Methodological or contextual caveats |
-| Confidence | Very high, high, moderate, low, insufficient |
-| Assessment | Current evidence-based judgment |
+| Field                  | Required content                             |
+| ---------------------- | -------------------------------------------- |
+| Claim ID               | Stable identifier, e.g. C001                 |
+| Branch                 | Research branch                              |
+| Claim                  | Specific factual or interpretive statement   |
+| Supporting evidence    | Sources and what each supports               |
+| Contradictory evidence | Sources and what each challenges             |
+| Primary source         | Original evidence, if found                  |
+| Lineage                | Shared origins or citation dependencies      |
+| Independence           | Whether corroboration is independent         |
+| Source quality         | Relevant strengths and weaknesses            |
+| Limitations            | Methodological or contextual caveats         |
+| Confidence             | Very high, high, moderate, low, insufficient |
+| Assessment             | Current evidence-based judgment              |
 
 Link to source IDs in the source library. Distinguish direct evidence from indirect support. Never fill gaps by guessing. Update claims as evidence changes and preserve important changes in the Research Log.
 
@@ -365,6 +379,7 @@ Link to source IDs in the source library. Distinguish direct evidence from indir
 The log records how the investigation developed.
 
 For each meaningful research action, record:
+
 - cycle or entry ID;
 - date/time, if available;
 - branch;
@@ -383,6 +398,7 @@ Record meaningful searches and discoveries, not every trivial tool interaction. 
 ### 8.3 Source library (`source-library.md`)
 
 Assign stable source IDs (S001, S002, etc.). For each source record:
+
 - title;
 - author or issuing organization;
 - publication date and data period, if relevant;
@@ -492,6 +508,7 @@ Do not force the user through a long setup questionnaire. If depth is unspecifie
 Users may change depth, scope, or source mode during a project. Preserve completed work, update affected branches, and explain what additional work the change requires.
 
 At delivery, state:
+
 - selected depth and source mode;
 - concise findings;
 - important limitations or unresolved issues;

@@ -1,7 +1,6 @@
 ---
 name: intent-to-spec
-description:
-  Guides an AI agent through collaborative discovery and specification of a
+description: Guides an AI agent through collaborative discovery and specification of a
   product or feature, transforming intent.md and relevant project standards into
   clear, implementation-ready specifications without writing implementation code.
   Produces a single Spec.md for a bounded feature, or a Spec-Overview.md plus one

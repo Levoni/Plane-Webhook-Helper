@@ -7,9 +7,9 @@ Last updated: [date]
 
 Use one row per specific, assessable claim. Use stable IDs and link source IDs to `source-library.md`.
 
-| Claim ID | Branch | Claim | Supporting evidence | Contradictory evidence | Primary source | Lineage / independence | Source quality and limitations | Confidence | Assessment |
-|---|---|---|---|---|---|---|---|---|---|
-| C001 | [branch] | [specific claim] | [S001: what it supports] | [S004: what it challenges] | [S002 or not found] | [independent / shared origin / unknown] | [strengths and caveats] | [level] | [current assessment] |
+| Claim ID | Branch   | Claim            | Supporting evidence      | Contradictory evidence     | Primary source      | Lineage / independence                  | Source quality and limitations | Confidence | Assessment           |
+| -------- | -------- | ---------------- | ------------------------ | -------------------------- | ------------------- | --------------------------------------- | ------------------------------ | ---------- | -------------------- |
+| C001     | [branch] | [specific claim] | [S001: what it supports] | [S004: what it challenges] | [S002 or not found] | [independent / shared origin / unknown] | [strengths and caveats]        | [level]    | [current assessment] |
 
 ## Confidence definitions
 

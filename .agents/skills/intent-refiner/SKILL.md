@@ -55,16 +55,19 @@ Produce a final Markdown intent document that is stable enough to drive later re
 ### 1. Determine the Outcome Type
 
 Before starting discovery, ask the user which type of outcome they are describing:
+
 - **Bug** — a defect in existing behavior that needs to be fixed.
 - **Feature** — a new capability or enhancement added to an existing product or system.
 - **Project** — a new product, application, or initiative being built from scratch.
 
 If the user is unsure, help them decide:
+
 - Something is broken or behaving incorrectly → Bug.
 - Something new is being added to an existing system → Feature.
 - An entirely new product, application, or initiative is being defined → Project.
 
 The selected type determines which intent document template to use in the "Produce the Intent Document" step:
+
 - Bug → Bug Intent Template.
 - Feature → Feature Intent Template.
 - Project → Product Intent Template.
@@ -74,6 +77,7 @@ The selected type determines which intent document template to use in the "Produ
 Identify what the user is trying to create, change, or improve.
 
 Extract what is already known about:
+
 - the problem or opportunity
 - affected users or actors
 - current behavior or workflow
@@ -89,6 +93,7 @@ Do not ask for information the user has already provided.
 ### 3. Identify the Highest-Value Gaps
 
 Look for ambiguity that could materially change the intent, such as:
+
 - Who experiences the problem?
 - What happens today?
 - Why is the current state insufficient?
@@ -107,6 +112,7 @@ Prioritize only the gaps that affect direction, boundaries, or meaning.
 Ask focused questions in small groups, usually 1-3 at a time.
 
 For each question:
+
 - explain the ambiguity briefly when useful
 - prefer concrete wording over generic discovery prompts
 - offer examples only when they make the question easier to answer
@@ -119,6 +125,7 @@ When the user gives partial answers, incorporate them into the current understan
 Periodically summarize the current understanding when doing so will help alignment.
 
 Use concise statements such as:
+
 - "The core problem appears to be..."
 - "The outcome you want is..."
 - "This appears to be in scope..."
@@ -136,9 +143,11 @@ When the user provides a technical or implementation-specific request, identify 
 Example:
 
 User says:
+
 > Add a Kafka queue so claims are processed asynchronously.
 
 Refine toward:
+
 > Claims processing should not require the initiating workflow to wait for downstream processing to complete, and temporary downstream delays should not prevent the request from being accepted.
 
 Keep Kafka out of the intent unless using Kafka is itself a non-negotiable constraint imposed by the organization or surrounding system.
@@ -146,6 +155,7 @@ Keep Kafka out of the intent unless using Kafka is itself a non-negotiable const
 ### 7. Resolve Questions Before Finalizing
 
 Before producing the final intent document:
+
 - identify any remaining question that could change the problem, users, outcomes, scope, constraints, or non-goals
 - ask the user to resolve those questions
 - confirm any material assumptions that will appear in the document
@@ -162,6 +172,7 @@ Once the intent is sufficiently clear, produce a clean Markdown document using t
 Omit optional sections that would add noise. Keep the document focused on intent rather than completeness for its own sake.
 
 Write the intent document into a new folder inside `Doc`, generated as follows:
+
 - Name the folder `<M-D-YYYY>_<3-to-5-word-kebab-case-description>`, using the current date and a short description of the feature, project, or bug fix (e.g. `3-15-2026_new-feature-added`).
 - Base the description on the outcome type and subject of the intent (e.g. `9-30-2026_patient-eligibility-check-fix`).
 - Place the finalized intent document inside that folder (e.g. `Doc/9-30-2026_patient-eligibility-check-fix/intent.md`).
@@ -184,23 +195,30 @@ Use the template that matches the outcome type selected in Step 1.
 # Intent: <Bug Title>
 
 ## 1. Goal
+
 <What correct behavior should exist once this is fixed, and why it matters.>
 
 ## 2. Problem Context & User Experience
+
 - **Current Behavior:** <What happens today, including when and how it occurs.>
 - **Expected Behavior:** <What should happen instead.>
 
 ## 3. Scope Boundaries
+
 ### In-Scope
+
 - <Area, component, or behavior included in the fix>
 
 ### Out-of-Scope
+
 - <Explicit boundary>
 
 ## 4. Constraints
+
 - <Business, technical, or data-integrity constraint the fix must respect>
 
 ## 5. Verification & Acceptance Criteria
+
 - [ ] <Observable condition confirming the bug is resolved>
 ```
 
@@ -210,26 +228,33 @@ Use the template that matches the outcome type selected in Step 1.
 # Intent: <Feature Title>
 
 ## 1. Goal
+
 <What the feature should enable and why it matters.>
 
 ## 2. User Tasks & Experience
+
 - **Trigger:** <What starts the user's interaction with this feature>
 - **Feedback:** <What the user sees or is told during the interaction>
 - **Action:** <What the user does next>
 - **Completion:** <What indicates the task succeeded>
 
 ## 3. Scope Boundaries
+
 ### In-Scope
+
 - <Capability included in this effort>
 
 ### Out-of-Scope
+
 - <Explicit boundary>
 
 ## 4. Constraints
+
 - **Security:** <Security constraint, if any>
 - **Privacy:** <Privacy constraint, if any>
 
 ## 5. Verification & Acceptance Criteria
+
 - [ ] <Observable condition confirming the feature works as intended>
 ```
 
@@ -239,37 +264,48 @@ Use the template that matches the outcome type selected in Step 1.
 # Product Intent: <Product Name>
 
 ## 1. Why This Product Exists
+
 <The problem or opportunity motivating the product, and the intent behind building it.>
 
 ## 2. The Problem
+
 <What the affected users need to determine or accomplish today, and why the current process is insufficient.>
 
 ## 3. Who We Are Building For
+
 ### Primary User
+
 <Who they are and what they need from the product.>
 
 ### Secondary Users
+
 <Who they are and what visibility or capability they need.>
 
 ## 4. Desired User Experience
+
 <What the experience should feel like from the user's perspective.>
 
 ## 5. What the Product Should Do
+
 <Conceptual behaviors and capabilities, described without implementation detail.>
 
 ## 6. What the Product Should Not Do
+
 <Explicit boundaries for the initial product.>
 
 ## 7. Success Measures
+
 <Indicators that would show the product is achieving its intent.>
 
 ## 8. Intent Statement
+
 <A concise 1-2 sentence statement summarizing what should be built and what it should prioritize.>
 ```
 
 ## Final Document Rules
 
 Ensure the final intent document:
+
 - contains no open questions
 - contains no unanswered prompts
 - contains no `TBD`, `TBC`, or placeholder decisions
@@ -286,18 +322,23 @@ If a material question remains unresolved, continue the collaborative discussion
 Prefer statements of outcome over statements of mechanism.
 
 Prefer:
+
 > Staff can determine whether a patient's coverage is active without manually visiting a payer portal.
 
 Avoid:
+
 > Build a React eligibility screen that calls the payer API through a Node service.
 
 Prefer:
+
 > Accepted requests continue processing even when a downstream service is temporarily unavailable.
 
 Avoid:
+
 > Put requests into SQS and retry them with Lambda.
 
 Keep the writing:
+
 - concise
 - specific
 - readable by product, engineering, design, operations, and business stakeholders
@@ -307,6 +348,7 @@ Keep the writing:
 ## What Not to Include
 
 Unless the user explicitly identifies one as a non-negotiable constraint, do not include:
+
 - programming languages
 - frameworks
 - cloud providers
@@ -329,6 +371,7 @@ When implementation ideas arise during collaboration, translate them into the un
 ## Quality Check Before Finalizing
 
 Verify that the document clearly answers:
+
 - What problem are we solving?
 - Who experiences or cares about the problem?
 - Why does solving it matter?
@@ -340,6 +383,7 @@ Verify that the document clearly answers:
 - What evidence would indicate success?
 
 Also verify:
+
 - No material question remains unresolved.
 - No open-question section or placeholder decision appears in the document.
 - No major technical design decision was introduced without necessity.

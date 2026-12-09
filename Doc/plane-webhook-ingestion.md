@@ -9,18 +9,18 @@ this deployment (automation service `https://openhands.lsvelocity.org`, DB
 
 `custom_webhooks` row (one per org):
 
-| Field | Value |
-|---|---|
-| `id` | `de0ef42ea91646829a7197476f42f787` |
-| `name` / `source` | `plane` / **`plane-selfhosted`** |
-| `webhook_url` | `https://openhands.lsvelocity.org/api/automation/v1/events/{org_id}/plane-selfhosted` |
-| `org_id` | `46d09c5c-7d7d-585f-8c37-a6b45a3de738` |
-| `event_key_expr` | `event` |
-| `event_id_expr` | `event_id` |
-| `signature_header` | `X-Plane-Signature` |
-| `signature_scheme` | `hmac_sha256_hex` (hex HMAC-SHA256 over the raw body) |
-| `admission_expr` | `null` |
-| `acknowledgement` | default (`EventResponse`) |
+| Field              | Value                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| `id`               | `de0ef42ea91646829a7197476f42f787`                                                    |
+| `name` / `source`  | `plane` / **`plane-selfhosted`**                                                      |
+| `webhook_url`      | `https://openhands.lsvelocity.org/api/automation/v1/events/{org_id}/plane-selfhosted` |
+| `org_id`           | `46d09c5c-7d7d-585f-8c37-a6b45a3de738`                                                |
+| `event_key_expr`   | `event`                                                                               |
+| `event_id_expr`    | `event_id`                                                                            |
+| `signature_header` | `X-Plane-Signature`                                                                   |
+| `signature_scheme` | `hmac_sha256_hex` (hex HMAC-SHA256 over the raw body)                                 |
+| `admission_expr`   | `null`                                                                                |
+| `acknowledgement`  | default (`EventResponse`)                                                             |
 
 `event_id_expr` was added on 2026-12-08; before that Plane deliveries were stored
 but **never deduplicated** (`provider_event_id` was `NULL` for all 7 stored events).
@@ -57,14 +57,23 @@ automation trigger sees. Real stored example (`integration_events.id = 0ccc3e1c�
     "min_label_name": "openhands",
     "created_by_id": "5718884f-b306-4c73-9799-9b4732abdeb7",
     "updated_by_id": "5718884f-b306-4c73-9799-9b4732abdeb7",
-    "priority": "none", "priority_rank": 4,
-    "sequence_id": 1, "sort_order": 65535,
+    "priority": "none",
+    "priority_rank": 4,
+    "sequence_id": 1,
+    "sort_order": 65535,
     "created_at": "2026-12-05T22:37:26.546891+00:00",
     "updated_at": "2026-12-06T00:45:15.718232+00:00",
     "last_activity_at": "2026-12-06T00:45:15.713963+00:00",
-    "description_json": {}, "parent_id": null, "type_id": null,
-    "estimate_point_id": null, "target_date": null, "start_date": "2026-12-05",
-    "archived_at": null, "deleted_at": null, "completed_at": null, "is_draft": false
+    "description_json": {},
+    "parent_id": null,
+    "type_id": null,
+    "estimate_point_id": null,
+    "target_date": null,
+    "start_date": "2026-12-05",
+    "archived_at": null,
+    "deleted_at": null,
+    "completed_at": null,
+    "is_draft": false
   },
   "previous_attributes": { "state_id": "a744efc0-fc73-446d-bee0-dca96fb3f922" }
 }
@@ -72,27 +81,27 @@ automation trigger sees. Real stored example (`integration_events.id = 0ccc3e1c�
 
 Key consequences for guards:
 
-* **`event_id` is the dedupe key** (`delivery_id` is a *separate* id and is not
+- **`event_id` is the dedupe key** (`delivery_id` is a _separate_ id and is not
   what `event_id_expr` reads). Both are UUIDs; `event_id` is the stable event
   identity, `delivery_id` identifies one HTTP delivery attempt.
-* **`data.label_ids` carries the full current label set** — a deterministic label
+- **`data.label_ids` carries the full current label set** — a deterministic label
   guard is possible from the payload alone, no API round-trip needed.
-* **`data.min_label_name`** is only the alphabetically-first label name; it is a
+- **`data.min_label_name`** is only the alphabetically-first label name; it is a
   convenience field, not a reliable label test.
-* **`data.updated_by_id` / `data.created_by_id`** give the actor, which is what a
+- **`data.updated_by_id` / `data.created_by_id`** give the actor, which is what a
   bot-comment/bot-update filter needs. Known ids: `Levon` =
   `5718884f-b306-4c73-9799-9b4732abdeb7`, `Levon-Agent` =
   `1658d4fd-883a-48d0-9772-2130945bc2c2`.
-* **`previous_attributes`** names only the fields that changed (e.g.
+- **`previous_attributes`** names only the fields that changed (e.g.
   `{"label_ids": [...]}` on a label add/remove, `{"state_id": ...}` on a state
   change). Useful for "only react to label changes".
-* **`entity_type` varies**: label add/remove arrives with
+- **`entity_type` varies**: label add/remove arrives with
   `entity_type: "issue_label"` and `data.label_ids` reflecting the post-change
   set; a normal field edit arrives with `entity_type: "issue"`. Same `event`
   value, so both hit the trigger.
-* **Not in this shape**: comment bodies, descriptions in HTML, and comment
+- **Not in this shape**: comment bodies, descriptions in HTML, and comment
   events. Plane sends comments on separate event keys; a comment created by the
-  agent is *not* visible in a `workitem.updated` payload.
+  agent is _not_ visible in a `workitem.updated` payload.
 
 ### Shape B — richer `{"event": "issue", "action": "updated"}` payload
 
@@ -104,20 +113,29 @@ to filter:
 {
   "event": "issue",
   "action": "updated",
-  "data": { "id": "...", "labels": [{"id": "...", "name": "test", "color": "#9900EF"}],
-            "state": {"id": "...", "name": "Todo", "group": "unstarted"},
-            "description_html": "...", "description_stripped": "...",
-            "created_by": "...", "updated_by": "...", "project": "..." },
-  "activity": { "field": "label_ids", "new_value": ["..."], "old_value": [],
-                "actor": {"id": "...", "first_name": "Levon", "email": "...",
-                          "display_name": "levonswenson"},
-                "new_identifier": "b5ac4004-..." },
+  "data": {
+    "id": "...",
+    "labels": [{ "id": "...", "name": "test", "color": "#9900EF" }],
+    "state": { "id": "...", "name": "Todo", "group": "unstarted" },
+    "description_html": "...",
+    "description_stripped": "...",
+    "created_by": "...",
+    "updated_by": "...",
+    "project": "..."
+  },
+  "activity": {
+    "field": "label_ids",
+    "new_value": ["..."],
+    "old_value": [],
+    "actor": { "id": "...", "first_name": "Levon", "email": "...", "display_name": "levonswenson" },
+    "new_identifier": "b5ac4004-..."
+  },
   "triggered_via": null
 }
 ```
 
 It carries **label names** (not just ids) and a named **`activity.actor`**. If we
-ever want a filter on label *name* or actor *display name*, this is the shape
+ever want a filter on label _name_ or actor _display name_, this is the shape
 that supports it — but then the trigger's `on` must be `issue` (or `*`), not
 `workitem.updated`. Treat Shape B as an alternate subscription format, not an
 extra event: the same user action produced both shapes at different times, so
@@ -132,11 +150,11 @@ Path: `POST /api/automation/v1/events/{org_id}/{source}`
    Missing row → `404 Unknown webhook source`.
 2. **Verify HMAC**: `X-Plane-Signature` must equal the hex HMAC-SHA256 of the raw
    body under the webhook secret (`hmac_sha256_hex`). Missing header → `401
-   Missing signature header`; bad signature → `401 Invalid signature`. Note this
+Missing signature header`; bad signature → `401 Invalid signature`. Note this
    scheme has **no timestamp/replay window** — replay protection comes only from
    step 3.
 3. **Derive the delivery id**: `event_id_expr = event_id` is evaluated with
-   JMESPath against the *verified* body. Result must be a non-empty string ≤255
+   JMESPath against the _verified_ body. Result must be a non-empty string ≤255
    chars, else `400 Invalid body delivery ID`.
 4. **Admission policy** (`admission_expr`) — unset for Plane, so everything
    admitted. When set, a non-`true` result returns `403` and the event is never
@@ -146,7 +164,7 @@ Path: `POST /api/automation/v1/events/{org_id}/{source}`
 6. **Dedupe + record, in one transaction** (`ingest.accept_event`): an
    `INSERT … ON CONFLICT DO NOTHING` into `integration_events` on the partial
    unique index `(org_id, source, provider_event_id) WHERE provider_event_id IS
-   NOT NULL`. A Plane redelivery therefore inserts nothing, logs
+NOT NULL`. A Plane redelivery therefore inserts nothing, logs
    `Dropping duplicate plane-selfhosted event …`, and returns
    `{"received": true, "matched": 0, "runs_created": []}` with `duplicate = true`.
    **This is the only idempotency the platform gives us, and it only works
@@ -162,7 +180,7 @@ Path: `POST /api/automation/v1/events/{org_id}/{source}`
    `subject_key` is `NULL` → **no subject serialization and no conversation
    reuse**: two events on the same ticket start two independent runs.
 9. **Response**: `EventResponse{received, matched, runs_created[],
-   conversations_continued[]}`. Plane sees `200` even when nothing matched.
+conversations_continued[]}`. Plane sees `200` even when nothing matched.
 
 ## 4. What the handler script actually receives
 
@@ -200,13 +218,13 @@ missing `event` as "manual run", not as a parse failure.
 
 ## 5. Guard-relevant capabilities already available
 
-| Need | Mechanism | Where |
-|---|---|---|
-| Event dedupe | `event_id_expr` + partial unique index on `integration_events` | **already configured** (webhook `de0ef42e…`) |
-| Skip non-matching events before a run exists | trigger `filter` (JMESPath on payload) or webhook `admission_expr` | automation `trigger.filter` is currently `null` |
-| Debounce / per-ticket lock / bot filter | KV store: `PUT /v1/kv/{key}?nx=true` → `201` created, `409 {"error":"key_exists"}` if taken; `GET /v1/kv/{key}` returns `updated_at` for the quiet period | handler script, using `AUTOMATION_KV_TOKEN` as `Authorization: Bearer` against `{AUTOMATION_API_URL}/v1/kv/...` |
-| Serialize runs per ticket | `trigger.subject_key_expr` (sets `runs.subject_key`, pins `AUTOMATION_CONVERSATION_ID`, enables `continue_conversation` coalescing) | currently `null` |
-| Report a skipped run | `POST {AUTOMATION_CALLBACK_URL}` with `{"status":"COMPLETED","run_id":…}` and **no** `conversation_id` | handler script — required on every exit path |
+| Need                                         | Mechanism                                                                                                                                                 | Where                                                                                                           |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Event dedupe                                 | `event_id_expr` + partial unique index on `integration_events`                                                                                            | **already configured** (webhook `de0ef42e…`)                                                                    |
+| Skip non-matching events before a run exists | trigger `filter` (JMESPath on payload) or webhook `admission_expr`                                                                                        | automation `trigger.filter` is currently `null`                                                                 |
+| Debounce / per-ticket lock / bot filter      | KV store: `PUT /v1/kv/{key}?nx=true` → `201` created, `409 {"error":"key_exists"}` if taken; `GET /v1/kv/{key}` returns `updated_at` for the quiet period | handler script, using `AUTOMATION_KV_TOKEN` as `Authorization: Bearer` against `{AUTOMATION_API_URL}/v1/kv/...` |
+| Serialize runs per ticket                    | `trigger.subject_key_expr` (sets `runs.subject_key`, pins `AUTOMATION_CONVERSATION_ID`, enables `continue_conversation` coalescing)                       | currently `null`                                                                                                |
+| Report a skipped run                         | `POST {AUTOMATION_CALLBACK_URL}` with `{"status":"COMPLETED","run_id":…}` and **no** `conversation_id`                                                    | handler script — required on every exit path                                                                    |
 
 The KV store is per-automation, encrypted at rest, and its writes are serialized
 per automation (`automation_kv_meta` row lock), so `nx=true` is a correct

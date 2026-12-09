@@ -1,6 +1,6 @@
 # Spec: Plane → OpenHands Webhook Handler
 
-Origin: `intent.md` (Plane `AUTOAGENT-2`, project *Auto AI Agent*).
+Origin: `intent.md` (Plane `AUTOAGENT-2`, project _Auto AI Agent_).
 Project standards applied: `AGENTS.md` (no `system.md` present in this repo).
 Technical ground truth: `Doc/plane-webhook-ingestion.md`.
 
@@ -24,15 +24,15 @@ work can be added, with no change to how OpenHands ingests events.
 
 ## 2. Goals
 
-| # | Goal |
-|---|---|
-| G1 | Plane's events enter the automation pipeline through exactly one intentional point. |
-| G2 | Only deliveries that can be proven authentic from Plane are passed on. |
-| G3 | No regression: a legitimate Plane change produces the same automation outcome as before the handler existed. |
-| G4 | The operator can determine, from the handler's own logs alone, whether a delivery was received, accepted, and forwarded. |
-| G5 | During correctly configured operation, Plane's webhook integration stays healthy — no retry storms and no automatic disabling caused by the handler's responses. Rejected unauthenticated deliveries may still count toward Plane's failure rule (accepted risk, §21). |
-| G6 | The receive → verify → decide → forward seam is clean enough that filtering and dedup can be added later without rebuilding it. |
-| G7 | A misconfigured outbound secret or a persistently failing OpenHands is detectable without reading logs. |
+| #   | Goal                                                                                                                                                                                                                                                                   |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | Plane's events enter the automation pipeline through exactly one intentional point.                                                                                                                                                                                    |
+| G2  | Only deliveries that can be proven authentic from Plane are passed on.                                                                                                                                                                                                 |
+| G3  | No regression: a legitimate Plane change produces the same automation outcome as before the handler existed.                                                                                                                                                           |
+| G4  | The operator can determine, from the handler's own logs alone, whether a delivery was received, accepted, and forwarded.                                                                                                                                               |
+| G5  | During correctly configured operation, Plane's webhook integration stays healthy — no retry storms and no automatic disabling caused by the handler's responses. Rejected unauthenticated deliveries may still count toward Plane's failure rule (accepted risk, §21). |
+| G6  | The receive → verify → decide → forward seam is clean enough that filtering and dedup can be added later without rebuilding it.                                                                                                                                        |
+| G7  | A misconfigured outbound secret or a persistently failing OpenHands is detectable without reading logs.                                                                                                                                                                |
 
 ## 3. Non-Goals
 
@@ -58,11 +58,11 @@ work can be added, with no change to how OpenHands ingests events.
 
 ## 4. Users and Personas
 
-| Persona | Relationship | Needs | Permissions / responsibilities |
-|---|---|---|---|
+| Persona                             | Relationship                                   | Needs                                                                                     | Permissions / responsibilities                                           |
+| ----------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Operator-developer (the repo owner) | Configures, deploys, and diagnoses the handler | Predictable automation behavior; one place to read what happened; simple local run/deploy | Owns the compose stack, the Plane webhook configuration, and all secrets |
-| Automation agent (`Levon-Agent`) | Consumes what the handler forwards | Receives Plane events in the shape its automation already understands | No interaction with the handler |
-| Workspace members | Generate events indirectly | Unaffected day-to-day | None |
+| Automation agent (`Levon-Agent`)    | Consumes what the handler forwards             | Receives Plane events in the shape its automation already understands                     | No interaction with the handler                                          |
+| Workspace members                   | Generate events indirectly                     | Unaffected day-to-day                                                                     | None                                                                     |
 
 ## 5. User Experience
 
@@ -121,24 +121,24 @@ no test-request path to handle; cutover is verified with a real ticket edit (§1
 
 ## 6. Functional Requirements
 
-| ID | Requirement |
-|---|---|
-| FR-001 | Accept webhook deliveries over HTTP at a single configured path, and capture the request body as received bytes before any transformation. |
-| FR-002 | Verify the delivery's `X-Plane-Signature` against the raw body using the configured Plane webhook secret and the HMAC-SHA256 hex scheme Plane uses; a missing or non-matching signature is rejected. Verification uses a constant-time comparison. |
-| FR-003 | Enforce the size cap while reading the body (not after a full read), then parse the body as JSON; reject bodies that are not parseable JSON, do not parse to a JSON object, are not JSON content type, or exceed the cap. |
-| FR-004 | Preserve the complete parsed payload when re-encoding — every field Plane sent, including fields the handler does not understand. Preservation means **semantic equality**: the object OpenHands receives must deep-equal the object parsed from Plane's body. Key order, whitespace, and JSON formatting are not significant. |
-| FR-005 | Carry downstream-critical identity fields through unchanged: `event`, `event_id`, `delivery_id`, `entity_id`, `entity_type`, `workspace_id`, `webhook_id`, `data.*` (including `label_ids`, `state_id`, `state_group`, `updated_by_id`, `created_by_id`), and `previous_attributes`. |
-| FR-006 | Sign the re-encoded body with the secret OpenHands holds for the Plane source, using the HMAC-SHA256 hex scheme OpenHands expects, and send it in the header OpenHands reads. The signature MUST be computed over the exact bytes transmitted — never over a separately serialized copy. |
-| FR-007 | Forward the signed payload to the configured OpenHands automation endpoint as JSON, within a bounded timeout. |
-| FR-008 | Respond to Plane with a success status for every authentic, parseable delivery — whether or not the forward succeeded — and a client-error status only for verification or parse failures. Status codes are pinned in §7. |
-| FR-009 | Record one log entry per delivery: outcome, Plane delivery id, event name, `event_id`, work item id, project id, upstream response status when a forward was attempted, upstream response fields when a body was returned (§FR-015), reason for any non-forward outcome, and handling duration. |
-| FR-010 | Expose a health endpoint suitable for a container healthcheck. It always answers `200` while the process is serving — including when the forward-failure threshold (FR-016) is reached — with a JSON body reporting `status: "ok" | "degraded"`, the consecutive-failure count, and the last upstream status. A `degraded` status must never make the container unhealthy, because a restart would reset the in-memory counter and hide the fault. |
-| FR-011 | Take all configuration from the environment. Fail to start, with a clear message naming the missing setting, when a required setting is absent. |
-| FR-012 | Persist nothing. No database, queue, cache, or file store. |
-| FR-013 | Run as a single lightweight process/container. |
-| FR-014 | Keep the decision point where a future filter or dedup rule will be inserted distinct from verification and forwarding, without implementing any rule now. Verification, decision, and forwarding are three separate steps with a single allow-everything decision step between the last two. |
-| FR-015 | Read OpenHands' response body and log `received`, `matched`, the length of `runs_created`, and `conversations_continued` when present. A `200` with `matched = 0` is a normal accepted delivery, not an error. (`duplicate` is an OpenHands log flag, not a field of its `EventResponse` — do not depend on it.) |
-| FR-016 | Count consecutive forward failures (non-2xx, timeout, or connection failure). When the count reaches the configured threshold (default 3), the health endpoint reports `degraded` until a forward succeeds. |
+| ID     | Requirement                                                                                                                                                                                                                                                                                                                                                |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FR-001 | Accept webhook deliveries over HTTP at a single configured path, and capture the request body as received bytes before any transformation.                                                                                                                                                                                                                 |
+| FR-002 | Verify the delivery's `X-Plane-Signature` against the raw body using the configured Plane webhook secret and the HMAC-SHA256 hex scheme Plane uses; a missing or non-matching signature is rejected. Verification uses a constant-time comparison.                                                                                                         |
+| FR-003 | Enforce the size cap while reading the body (not after a full read), then parse the body as JSON; reject bodies that are not parseable JSON, do not parse to a JSON object, are not JSON content type, or exceed the cap.                                                                                                                                  |
+| FR-004 | Preserve the complete parsed payload when re-encoding — every field Plane sent, including fields the handler does not understand. Preservation means **semantic equality**: the object OpenHands receives must deep-equal the object parsed from Plane's body. Key order, whitespace, and JSON formatting are not significant.                             |
+| FR-005 | Carry downstream-critical identity fields through unchanged: `event`, `event_id`, `delivery_id`, `entity_id`, `entity_type`, `workspace_id`, `webhook_id`, `data.*` (including `label_ids`, `state_id`, `state_group`, `updated_by_id`, `created_by_id`), and `previous_attributes`.                                                                       |
+| FR-006 | Sign the re-encoded body with the secret OpenHands holds for the Plane source, using the HMAC-SHA256 hex scheme OpenHands expects, and send it in the header OpenHands reads. The signature MUST be computed over the exact bytes transmitted — never over a separately serialized copy.                                                                   |
+| FR-007 | Forward the signed payload to the configured OpenHands automation endpoint as JSON, within a bounded timeout.                                                                                                                                                                                                                                              |
+| FR-008 | Respond to Plane with a success status for every authentic, parseable delivery — whether or not the forward succeeded — and a client-error status only for verification or parse failures. Status codes are pinned in §7.                                                                                                                                  |
+| FR-009 | Record one log entry per delivery: outcome, Plane delivery id, event name, `event_id`, work item id, project id, upstream response status when a forward was attempted, upstream response fields when a body was returned (§FR-015), reason for any non-forward outcome, and handling duration.                                                            |
+| FR-010 | Expose a health endpoint suitable for a container healthcheck. It always answers `200` while the process is serving — including when the forward-failure threshold (FR-016) is reached — with a JSON body reporting `status: "ok"                                                                                                                          | "degraded"`, the consecutive-failure count, and the last upstream status. A `degraded` status must never make the container unhealthy, because a restart would reset the in-memory counter and hide the fault. |
+| FR-011 | Take all configuration from the environment. Fail to start, with a clear message naming the missing setting, when a required setting is absent.                                                                                                                                                                                                            |
+| FR-012 | Persist nothing. No database, queue, cache, or file store.                                                                                                                                                                                                                                                                                                 |
+| FR-013 | Run as a single lightweight process/container.                                                                                                                                                                                                                                                                                                             |
+| FR-014 | Keep the decision point where a future filter or dedup rule will be inserted distinct from verification and forwarding, without implementing any rule now. Verification, decision, and forwarding are three separate steps with a single allow-everything decision step between the last two.                                                              |
+| FR-015 | Read OpenHands' response body and log `received`, `matched`, the length of `runs_created`, and `conversations_continued` when present. A `200` with `matched = 0` is a normal accepted delivery, not an error. (`duplicate` is an OpenHands log flag, not a field of its `EventResponse` — do not depend on it.)                                           |
+| FR-016 | Count consecutive forward failures (non-2xx, timeout, or connection failure). When the count reaches the configured threshold (default 3), the health endpoint reports `degraded` until a forward succeeds.                                                                                                                                                |
 | FR-017 | Send only the headers the outbound contract requires: `Content-Type: application/json`, a static `User-Agent`, and the signature header OpenHands is configured to read — which is `X-Plane-Signature` (`Doc/plane-webhook-ingestion.md` §1). Plane's other inbound `X-Plane-*` headers (`X-Plane-Delivery`, `X-Plane-Event`) are logged, never forwarded. |
 
 ## 7. Product Behavior
@@ -151,19 +151,19 @@ outcome, and every terminal outcome is logged:
 
 **Validation and response rules:**
 
-| Condition | Response to Plane | Forwarded? | Logged |
-|---|---|---|---|
-| Valid signature, valid JSON object, forward succeeded | `202` | yes | yes, with upstream status and `received` / `matched` / `runs_created` count / `conversations_continued` |
-| Valid signature, valid JSON object, OpenHands returned non-`2xx` | `202` | attempted | yes, `dropped(upstream-status)` with the status |
-| Valid signature, valid JSON object, forward timed out | `202` | unknown | yes, `dropped(upstream-timeout)` |
-| Valid signature, valid JSON object, OpenHands unreachable | `202` | no | yes, `dropped(upstream-unreachable)` |
-| Missing signature | `401` | no | yes, `rejected(auth)` |
-| Signature mismatch (tampered body, wrong secret) | `401` | no | yes, `rejected(auth)` |
-| Body empty or not parseable as JSON | `400` | no | yes, `rejected(body)` |
-| Body parses but is not a JSON object | `400` | no | yes, `rejected(body)` |
-| Body over size cap | `413` | no | yes, `rejected(body)` |
-| Not JSON content type | `415` | no | yes, `rejected(body)` |
-| Payload is JSON but `event_id` is unusable — absent, empty, not a string, or longer than 255 chars | `202` | yes, unchanged structure | yes: a warn entry naming the unusable `event_id`, then the terminal outcome the upstream response produces — normally `dropped(upstream-status)` with OpenHands' `400 Invalid body delivery ID` |
+| Condition                                                                                          | Response to Plane | Forwarded?               | Logged                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------------------- | ----------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Valid signature, valid JSON object, forward succeeded                                              | `202`             | yes                      | yes, with upstream status and `received` / `matched` / `runs_created` count / `conversations_continued`                                                                                         |
+| Valid signature, valid JSON object, OpenHands returned non-`2xx`                                   | `202`             | attempted                | yes, `dropped(upstream-status)` with the status                                                                                                                                                 |
+| Valid signature, valid JSON object, forward timed out                                              | `202`             | unknown                  | yes, `dropped(upstream-timeout)`                                                                                                                                                                |
+| Valid signature, valid JSON object, OpenHands unreachable                                          | `202`             | no                       | yes, `dropped(upstream-unreachable)`                                                                                                                                                            |
+| Missing signature                                                                                  | `401`             | no                       | yes, `rejected(auth)`                                                                                                                                                                           |
+| Signature mismatch (tampered body, wrong secret)                                                   | `401`             | no                       | yes, `rejected(auth)`                                                                                                                                                                           |
+| Body empty or not parseable as JSON                                                                | `400`             | no                       | yes, `rejected(body)`                                                                                                                                                                           |
+| Body parses but is not a JSON object                                                               | `400`             | no                       | yes, `rejected(body)`                                                                                                                                                                           |
+| Body over size cap                                                                                 | `413`             | no                       | yes, `rejected(body)`                                                                                                                                                                           |
+| Not JSON content type                                                                              | `415`             | no                       | yes, `rejected(body)`                                                                                                                                                                           |
+| Payload is JSON but `event_id` is unusable — absent, empty, not a string, or longer than 255 chars | `202`             | yes, unchanged structure | yes: a warn entry naming the unusable `event_id`, then the terminal outcome the upstream response produces — normally `dropped(upstream-status)` with OpenHands' `400 Invalid body delivery ID` |
 
 `404` for an unknown path and `405` for an unsupported method on a known path.
 
@@ -213,11 +213,11 @@ the body's `event_id` (OpenHands' dedup key).
 
 ## 9. Integrations and Dependencies
 
-| Dependency | Purpose | Direction | Exchanged | Constraints | Failure behavior | Auth |
-|---|---|---|---|---|---|---|
-| Plane (self-hosted) | Event source | Plane → handler, HTTP POST | Signed v2 payload; headers `X-Plane-Delivery`, `X-Plane-Event`, `X-Plane-Signature` | Webhook URL must be reachable from Plane's containers; Plane retries `5xx`/timeouts with ~10 min backoff, does not retry `4xx`, disables the webhook after 5 failed attempts and emails the creator (whether `4xx` counts toward that rule is unverified — §21) | Plane retries then disables — visible to the operator by email and in the webhook detail view | Handler verifies Plane's HMAC signature |
-| OpenHands automation event API | Event destination | Handler → OpenHands, HTTP POST to the existing automation events endpoint for the Plane source | Re-encoded payload plus `X-Plane-Signature` (hex HMAC-SHA256 over the transmitted bytes — the header and scheme OpenHands' `custom_webhooks` row already uses) | Endpoint, path, trigger key, and dedup key are fixed by OpenHands today; the source secret is rotated at cutover (§17). OpenHands answers `200` even when nothing matched, and `400 Invalid body delivery ID` when `event_id` cannot be resolved | Handler logs the drop and still succeeds toward Plane; repeated failures surface as `degraded` health | Handler signs with the secret OpenHands holds for the Plane source |
-| Docker runtime | Deployment, networking, logging | — | Environment config, log stream | Must share a reachable network with Plane's containers (§10) | — | — |
+| Dependency                     | Purpose                         | Direction                                                                                      | Exchanged                                                                                                                                                      | Constraints                                                                                                                                                                                                                                                     | Failure behavior                                                                                      | Auth                                                               |
+| ------------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Plane (self-hosted)            | Event source                    | Plane → handler, HTTP POST                                                                     | Signed v2 payload; headers `X-Plane-Delivery`, `X-Plane-Event`, `X-Plane-Signature`                                                                            | Webhook URL must be reachable from Plane's containers; Plane retries `5xx`/timeouts with ~10 min backoff, does not retry `4xx`, disables the webhook after 5 failed attempts and emails the creator (whether `4xx` counts toward that rule is unverified — §21) | Plane retries then disables — visible to the operator by email and in the webhook detail view         | Handler verifies Plane's HMAC signature                            |
+| OpenHands automation event API | Event destination               | Handler → OpenHands, HTTP POST to the existing automation events endpoint for the Plane source | Re-encoded payload plus `X-Plane-Signature` (hex HMAC-SHA256 over the transmitted bytes — the header and scheme OpenHands' `custom_webhooks` row already uses) | Endpoint, path, trigger key, and dedup key are fixed by OpenHands today; the source secret is rotated at cutover (§17). OpenHands answers `200` even when nothing matched, and `400 Invalid body delivery ID` when `event_id` cannot be resolved                | Handler logs the drop and still succeeds toward Plane; repeated failures surface as `degraded` health | Handler signs with the secret OpenHands holds for the Plane source |
+| Docker runtime                 | Deployment, networking, logging | —                                                                                              | Environment config, log stream                                                                                                                                 | Must share a reachable network with Plane's containers (§10)                                                                                                                                                                                                    | —                                                                                                     | —                                                                  |
 
 **Behavioral facts carried from `Doc/plane-webhook-ingestion.md`:** OpenHands
 derives its trigger key from `event` and its dedup key from `event_id`; it returns
@@ -260,15 +260,15 @@ handler must never claim more than "accepted by OpenHands".
 
 ## 11. Technology Recommendations
 
-| Tier | Choice | Rationale / tradeoffs |
-|---|---|---|
-| **Required** | Node.js application, TypeScript | Ticket states a lightweight Node application; repo standards (`AGENTS.md`) assume an ESLint/Prettier/coverage toolchain. Confirmed by user. |
-| **Required** | Docker Compose deployment on Plane's Docker host | Ticket constraint; confirmed by user. |
-| **Preferred** | Fastify for the HTTP layer | Small footprint, first-class access to the raw request bytes needed for HMAC. Tradeoff: one runtime dependency, and its default JSON serializer must be bypassed so the signature covers the transmitted bytes (FR-006). |
-| **Recommended alternative** | Node's built-in HTTP server, zero runtime dependencies | Smallest possible surface; more manual plumbing for raw body, timeouts, and routing. |
-| **Preferred** | Vitest for tests | Matches the 85% coverage bar in `AGENTS.md`; fast startup for a small service. |
-| **Preferred** | ESLint (`complexity: 10`) + Prettier | Existing project standards. |
-| **Assumption** | Current Node LTS runtime image | Not yet confirmed; low impact. |
+| Tier                        | Choice                                                 | Rationale / tradeoffs                                                                                                                                                                                                    |
+| --------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Required**                | Node.js application, TypeScript                        | Ticket states a lightweight Node application; repo standards (`AGENTS.md`) assume an ESLint/Prettier/coverage toolchain. Confirmed by user.                                                                              |
+| **Required**                | Docker Compose deployment on Plane's Docker host       | Ticket constraint; confirmed by user.                                                                                                                                                                                    |
+| **Preferred**               | Fastify for the HTTP layer                             | Small footprint, first-class access to the raw request bytes needed for HMAC. Tradeoff: one runtime dependency, and its default JSON serializer must be bypassed so the signature covers the transmitted bytes (FR-006). |
+| **Recommended alternative** | Node's built-in HTTP server, zero runtime dependencies | Smallest possible surface; more manual plumbing for raw body, timeouts, and routing.                                                                                                                                     |
+| **Preferred**               | Vitest for tests                                       | Matches the 85% coverage bar in `AGENTS.md`; fast startup for a small service.                                                                                                                                           |
+| **Preferred**               | ESLint (`complexity: 10`) + Prettier                   | Existing project standards.                                                                                                                                                                                              |
+| **Assumption**              | Current Node LTS runtime image                         | Not yet confirmed; low impact.                                                                                                                                                                                           |
 
 No conflict with `AGENTS.md`. No framework is implied by `intent.md` beyond "lightweight Node".
 
@@ -283,7 +283,7 @@ No conflict with `AGENTS.md`. No framework is implied by `intent.md` beyond "lig
 - **Secrets:** Plane's webhook secret (inbound verification) and the
   OpenHands-side Plane-source secret (outbound signing) are supplied via
   environment only, never committed, never logged. Startup logs which secrets are
-  *present*, not their values.
+  _present_, not their values.
 - **Two genuinely distinct secrets (decision):** today OpenHands holds the same
   secret Plane signs with. At cutover the OpenHands Plane-source secret is
   rotated to a new value used only by the handler, and Plane's webhook secret is
@@ -320,16 +320,16 @@ No conflict with `AGENTS.md`. No framework is implied by `intent.md` beyond "lig
 **Delivery semantics: at-most-once.** An event can be lost; the handler never
 re-delivers an event itself.
 
-| Failure mode | Behavior | Consequence |
-|---|---|---|
-| OpenHands down or slower than the forward timeout | Drop, log `dropped(upstream-unreachable)` / `dropped(upstream-timeout)`, succeed toward Plane | Event lost; no run; Plane does not retry (intended). A timeout does not prove non-delivery. |
-| OpenHands returns `4xx`/`5xx` | Log `dropped(upstream-status)` with the status and response body fields, succeed toward Plane | Event lost; visible in logs and, past the threshold, in health status. OpenHands' `200 / matched = 0` case is normal and must not be counted as a failure. |
-| Payload with an unusable `event_id` | Forwarded; OpenHands answers `400` | Counted as a forward failure like any other non-`2xx`; the health body's last-upstream-status distinguishes a payload problem from a broken secret or a down OpenHands |
-| Wrong outbound secret | Every forward rejected `401` by OpenHands; Plane still sees `202` | Plane's failure email never fires. Detected by the `degraded` health endpoint (G7) and by `dropped(upstream-status)` logs. |
-| Handler container down | Plane retries with backoff, up to 5 attempts, then disables the webhook and emails the creator | Operator is notified by Plane. A redelivered `event_id` is deduped by OpenHands (`matched = 0`, nothing inserted), so no second run starts. Recovery: re-enable the webhook in Plane's UI; events dropped during the outage are gone. |
-| Wrong inbound secret | Every delivery rejected `401` | Plane records repeated failures and may disable the webhook — visible, diagnosable. |
-| Re-encode drops a downstream-critical field | OpenHands matches nothing (`200 / matched = 0`) or returns `400` for an unresolvable `event_id` | Detected by the FR-005 / AC-003 field-preservation tests and by the logged `matched` count. |
-| Process crash mid-delivery | In-flight event lost | Accepted under at-most-once semantics. |
+| Failure mode                                      | Behavior                                                                                        | Consequence                                                                                                                                                                                                                           |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenHands down or slower than the forward timeout | Drop, log `dropped(upstream-unreachable)` / `dropped(upstream-timeout)`, succeed toward Plane   | Event lost; no run; Plane does not retry (intended). A timeout does not prove non-delivery.                                                                                                                                           |
+| OpenHands returns `4xx`/`5xx`                     | Log `dropped(upstream-status)` with the status and response body fields, succeed toward Plane   | Event lost; visible in logs and, past the threshold, in health status. OpenHands' `200 / matched = 0` case is normal and must not be counted as a failure.                                                                            |
+| Payload with an unusable `event_id`               | Forwarded; OpenHands answers `400`                                                              | Counted as a forward failure like any other non-`2xx`; the health body's last-upstream-status distinguishes a payload problem from a broken secret or a down OpenHands                                                                |
+| Wrong outbound secret                             | Every forward rejected `401` by OpenHands; Plane still sees `202`                               | Plane's failure email never fires. Detected by the `degraded` health endpoint (G7) and by `dropped(upstream-status)` logs.                                                                                                            |
+| Handler container down                            | Plane retries with backoff, up to 5 attempts, then disables the webhook and emails the creator  | Operator is notified by Plane. A redelivered `event_id` is deduped by OpenHands (`matched = 0`, nothing inserted), so no second run starts. Recovery: re-enable the webhook in Plane's UI; events dropped during the outage are gone. |
+| Wrong inbound secret                              | Every delivery rejected `401`                                                                   | Plane records repeated failures and may disable the webhook — visible, diagnosable.                                                                                                                                                   |
+| Re-encode drops a downstream-critical field       | OpenHands matches nothing (`200 / matched = 0`) or returns `400` for an unresolvable `event_id` | Detected by the FR-005 / AC-003 field-preservation tests and by the logged `matched` count.                                                                                                                                           |
+| Process crash mid-delivery                        | In-flight event lost                                                                            | Accepted under at-most-once semantics.                                                                                                                                                                                                |
 
 **Availability:** restart policy plus healthcheck. **Consistency:** not applicable
 — no state beyond the in-memory failure counter. **Partial failure:** the only
@@ -344,7 +344,7 @@ partial state is "verified but not forwarded", which is terminal and logged.
   timeout, size cap, failure threshold) and which secrets are set — by presence
   only.
 - **Health endpoint:** always `200` with a JSON body — `{"status":"ok"|"degraded",
-  "consecutive_forward_failures": n, "last_upstream_status": s}` — `degraded` once
+"consecutive_forward_failures": n, "last_upstream_status": s}` — `degraded` once
   the threshold is reached, clearing on the next success. It must never return a
   non-`2xx` for `degraded`: a non-`2xx` would let the healthcheck restart the
   container, reset the in-memory counter, and hide the fault this exists to expose.
@@ -360,19 +360,19 @@ partial state is "verified but not forwarded", which is terminal and logged.
 
 Settings required (exact names are an implementation detail):
 
-| Setting | Meaning | Default |
-|---|---|---|
-| Listen port / host | Where the service binds | required / `0.0.0.0` |
-| Webhook path | Path Plane posts to | `/plane` (assumption) |
-| Health path | Liveness/health endpoint for the container healthcheck | `/healthz` (assumption) |
-| OpenHands target URL | Full automation events URL for the Plane source | required |
-| Plane webhook secret | Verifies inbound deliveries | required (secret) |
-| OpenHands-side Plane secret | Signs outbound deliveries | required (secret) |
-| Forward timeout | Max wait for OpenHands | 5000 ms |
-| Max body bytes | Inbound size cap | 1 MB |
-| Consecutive-failure threshold | Forward failures before health goes `degraded` | 3 |
-| Log level | info / debug | info |
-| Log bodies | Opt-in payload logging | false |
+| Setting                       | Meaning                                                | Default                 |
+| ----------------------------- | ------------------------------------------------------ | ----------------------- |
+| Listen port / host            | Where the service binds                                | required / `0.0.0.0`    |
+| Webhook path                  | Path Plane posts to                                    | `/plane` (assumption)   |
+| Health path                   | Liveness/health endpoint for the container healthcheck | `/healthz` (assumption) |
+| OpenHands target URL          | Full automation events URL for the Plane source        | required                |
+| Plane webhook secret          | Verifies inbound deliveries                            | required (secret)       |
+| OpenHands-side Plane secret   | Signs outbound deliveries                              | required (secret)       |
+| Forward timeout               | Max wait for OpenHands                                 | 5000 ms                 |
+| Max body bytes                | Inbound size cap                                       | 1 MB                    |
+| Consecutive-failure threshold | Forward failures before health goes `degraded`         | 3                       |
+| Log level                     | info / debug                                           | info                    |
+| Log bodies                    | Opt-in payload logging                                 | false                   |
 
 No feature flags are required. No migrations. Compose-level concerns (restart
 policy, healthcheck, network attachment to the Plane stack, log driver, no
@@ -417,27 +417,27 @@ file committed to this repository.
 
 ## 18. Acceptance Criteria
 
-| ID | Criterion |
-|---|---|
-| AC-001 | Plane's webhook is configured to the handler's URL and OpenHands receives no direct Plane deliveries. |
-| AC-002 | A Plane ticket change that previously started an automation run still starts a run after cutover, confirmed by the handler's log showing `forwarded` with a non-empty `runs_created`. |
-| AC-003 | Given the recorded Plane fixture, the object OpenHands receives deep-equals the object parsed from that fixture's raw body, and specifically carries `event`, `event_id`, `entity_id`, `data.label_ids`, `data.updated_by_id`, and `previous_attributes` unchanged. |
-| AC-004 | A delivery with a missing signature and a delivery with a deliberately altered body both receive `401`, are not forwarded, and are logged as `rejected(auth)`. |
-| AC-005 | With a **validly signed** request: an empty body, a non-JSON body, and a JSON body that is not an object each receive `400`. Without any signature: a body of cap+1 bytes receives `413`, a body of exactly cap bytes proceeds to signature verification, and a non-JSON content type receives `415` — proving those two checks run before authentication. An unknown path receives `404`; a non-POST method on the webhook path receives `405`. None of these are forwarded; all are logged. |
-| AC-005b | A request whose body exceeds the cap by one byte is rejected before the full body is buffered — verified by sending an oversized body with no `Content-Length` (chunked) and asserting the handler answers `413` without having read the whole stream. |
-| AC-006 | With a stub upstream that never responds, the handler replies `202` to Plane within the forward timeout plus 1s, logs `dropped(upstream-timeout)`, and Plane's webhook remains active with no retry recorded for that delivery. |
-| AC-007 | With a stub upstream returning `200 {"received":true,"matched":0,"runs_created":[],"conversations_continued":[]}`, the handler logs `forwarded` at info level with `matched = 0` and a `runs_created` count of 0, and produces no error-level entry. |
-| AC-008 | With a stub upstream returning `401`, the handler replies `202` to Plane, logs `dropped(upstream-status)` with status `401`, and increments the consecutive-failure counter. |
-| AC-009 | After the configured number of consecutive forward failures, the health endpoint still answers `200` with `status: "degraded"`, the failure count, and the last upstream status; after one success it answers `status: "ok"`. The container's healthcheck never reports unhealthy because of a `degraded` status. |
-| AC-010 | Given a Plane delivery id, reading the handler's logs alone shows whether it was received, accepted, and forwarded, and whether OpenHands matched it. |
-| AC-011 | The compose file in this repository starts the service with a restart policy and a healthcheck, publishes no host port, and the container reports healthy. |
-| AC-012 | Secrets are supplied only through the environment, never appear in logs, and a missing required setting prevents startup with a message naming that setting. |
-| AC-013 | For each of three payloads whose `event_id` is absent, empty, and longer than 255 chars: the payload is forwarded unchanged, a warn entry names the unusable `event_id`, the terminal outcome is `dropped(upstream-status)` carrying the upstream `400`, and the consecutive-failure counter is incremented. |
-| AC-014 | The outbound signature verifies against the exact bytes the handler transmits (verified by an upstream stub that recomputes the HMAC over the received body). |
-| AC-015 | Project gates pass: tests green with ≥85% coverage on lines, functions, branches, and statements; ESLint clean including `complexity: 10`; Prettier format check clean; `npm audit --audit-level=high` clean. |
-| AC-016 | The container runs with a read-only root filesystem and no volumes, and still completes deliveries — proving FR-012 (nothing persisted). |
-| AC-017 | The upstream stub asserts the outbound request carries exactly `Content-Type: application/json`, `X-Plane-Signature`, and the configured static `User-Agent`, and carries no `X-Plane-Delivery` or `X-Plane-Event` header. |
-| AC-018 | A single delivery log line contains every FR-009 field by name: outcome, Plane delivery id, event name, `event_id`, body `delivery_id`, work item id, project id, received timestamp, reason (when not forwarded), upstream status, upstream response fields (when returned), and duration ms. |
+| ID      | Criterion                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AC-001  | Plane's webhook is configured to the handler's URL and OpenHands receives no direct Plane deliveries.                                                                                                                                                                                                                                                                                                                                                                                         |
+| AC-002  | A Plane ticket change that previously started an automation run still starts a run after cutover, confirmed by the handler's log showing `forwarded` with a non-empty `runs_created`.                                                                                                                                                                                                                                                                                                         |
+| AC-003  | Given the recorded Plane fixture, the object OpenHands receives deep-equals the object parsed from that fixture's raw body, and specifically carries `event`, `event_id`, `entity_id`, `data.label_ids`, `data.updated_by_id`, and `previous_attributes` unchanged.                                                                                                                                                                                                                           |
+| AC-004  | A delivery with a missing signature and a delivery with a deliberately altered body both receive `401`, are not forwarded, and are logged as `rejected(auth)`.                                                                                                                                                                                                                                                                                                                                |
+| AC-005  | With a **validly signed** request: an empty body, a non-JSON body, and a JSON body that is not an object each receive `400`. Without any signature: a body of cap+1 bytes receives `413`, a body of exactly cap bytes proceeds to signature verification, and a non-JSON content type receives `415` — proving those two checks run before authentication. An unknown path receives `404`; a non-POST method on the webhook path receives `405`. None of these are forwarded; all are logged. |
+| AC-005b | A request whose body exceeds the cap by one byte is rejected before the full body is buffered — verified by sending an oversized body with no `Content-Length` (chunked) and asserting the handler answers `413` without having read the whole stream.                                                                                                                                                                                                                                        |
+| AC-006  | With a stub upstream that never responds, the handler replies `202` to Plane within the forward timeout plus 1s, logs `dropped(upstream-timeout)`, and Plane's webhook remains active with no retry recorded for that delivery.                                                                                                                                                                                                                                                               |
+| AC-007  | With a stub upstream returning `200 {"received":true,"matched":0,"runs_created":[],"conversations_continued":[]}`, the handler logs `forwarded` at info level with `matched = 0` and a `runs_created` count of 0, and produces no error-level entry.                                                                                                                                                                                                                                          |
+| AC-008  | With a stub upstream returning `401`, the handler replies `202` to Plane, logs `dropped(upstream-status)` with status `401`, and increments the consecutive-failure counter.                                                                                                                                                                                                                                                                                                                  |
+| AC-009  | After the configured number of consecutive forward failures, the health endpoint still answers `200` with `status: "degraded"`, the failure count, and the last upstream status; after one success it answers `status: "ok"`. The container's healthcheck never reports unhealthy because of a `degraded` status.                                                                                                                                                                             |
+| AC-010  | Given a Plane delivery id, reading the handler's logs alone shows whether it was received, accepted, and forwarded, and whether OpenHands matched it.                                                                                                                                                                                                                                                                                                                                         |
+| AC-011  | The compose file in this repository starts the service with a restart policy and a healthcheck, publishes no host port, and the container reports healthy.                                                                                                                                                                                                                                                                                                                                    |
+| AC-012  | Secrets are supplied only through the environment, never appear in logs, and a missing required setting prevents startup with a message naming that setting.                                                                                                                                                                                                                                                                                                                                  |
+| AC-013  | For each of three payloads whose `event_id` is absent, empty, and longer than 255 chars: the payload is forwarded unchanged, a warn entry names the unusable `event_id`, the terminal outcome is `dropped(upstream-status)` carrying the upstream `400`, and the consecutive-failure counter is incremented.                                                                                                                                                                                  |
+| AC-014  | The outbound signature verifies against the exact bytes the handler transmits (verified by an upstream stub that recomputes the HMAC over the received body).                                                                                                                                                                                                                                                                                                                                 |
+| AC-015  | Project gates pass: tests green with ≥85% coverage on lines, functions, branches, and statements; ESLint clean including `complexity: 10`; Prettier format check clean; `npm audit --audit-level=high` clean.                                                                                                                                                                                                                                                                                 |
+| AC-016  | The container runs with a read-only root filesystem and no volumes, and still completes deliveries — proving FR-012 (nothing persisted).                                                                                                                                                                                                                                                                                                                                                      |
+| AC-017  | The upstream stub asserts the outbound request carries exactly `Content-Type: application/json`, `X-Plane-Signature`, and the configured static `User-Agent`, and carries no `X-Plane-Delivery` or `X-Plane-Event` header.                                                                                                                                                                                                                                                                    |
+| AC-018  | A single delivery log line contains every FR-009 field by name: outcome, Plane delivery id, event name, `event_id`, body `delivery_id`, work item id, project id, received timestamp, reason (when not forwarded), upstream status, upstream response fields (when returned), and duration ms.                                                                                                                                                                                                |
 
 FR-014 (the decision seam) and FR-002's constant-time comparison are structural
 properties, verified by code review at PR time — that verification, decision, and
@@ -446,26 +446,27 @@ helper — not by an automated test.
 
 ## 19. Requirements Traceability
 
-| Requirement | Origin |
-|---|---|
-| FR-001, FR-006, FR-007 | Intent §5 (receive, forward to existing OpenHands endpoint); confirmed decision (OpenHands contract unchanged) |
-| FR-002, FR-003 | Intent §5 (accept only genuine Plane deliveries); `Doc/plane-webhook-ingestion.md` (HMAC scheme in use) |
-| FR-004, FR-005 | Confirmed decision: decode the Plane payload and re-encode for OpenHands, so future filtering stories can use the data; semantic-equality definition set in this spec |
-| FR-008 | Confirmed decision on ack semantics; Plane retry/disable policy (external constraint) |
-| FR-009 | Confirmed decision: logs are the primary observability surface |
-| FR-010, FR-016 | Added in this spec to close the review finding that a wrong outbound secret is undetectable (G7); user chose the degraded-health option |
-| FR-011, FR-012 | Intent §7 (no persistence); confirmed decision ("let it go") |
-| FR-013 | Intent §7 (small always-on service, Docker Compose) |
-| FR-014 | Intent §5 (extensible for later filtering/dedup); `AUTOAGENT-3` / `AUTOAGENT-4` |
-| FR-015 | Confirmed decision: read and log OpenHands' response body; `Doc/plane-webhook-ingestion.md` (`EventResponse{received, matched, runs_created[], conversations_continued[]}`) |
-| FR-017 | Set in this spec; OpenHands ignores Plane's inbound headers (`Doc/plane-webhook-ingestion.md`) |
-| §3 secret-rotation exception | Confirmed decision: rotate the OpenHands Plane-source secret at cutover |
-| Non-goals | Intent §6; ticket boundaries confirmed by user |
-| AC-015 | `AGENTS.md` |
+| Requirement                  | Origin                                                                                                                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FR-001, FR-006, FR-007       | Intent §5 (receive, forward to existing OpenHands endpoint); confirmed decision (OpenHands contract unchanged)                                                              |
+| FR-002, FR-003               | Intent §5 (accept only genuine Plane deliveries); `Doc/plane-webhook-ingestion.md` (HMAC scheme in use)                                                                     |
+| FR-004, FR-005               | Confirmed decision: decode the Plane payload and re-encode for OpenHands, so future filtering stories can use the data; semantic-equality definition set in this spec       |
+| FR-008                       | Confirmed decision on ack semantics; Plane retry/disable policy (external constraint)                                                                                       |
+| FR-009                       | Confirmed decision: logs are the primary observability surface                                                                                                              |
+| FR-010, FR-016               | Added in this spec to close the review finding that a wrong outbound secret is undetectable (G7); user chose the degraded-health option                                     |
+| FR-011, FR-012               | Intent §7 (no persistence); confirmed decision ("let it go")                                                                                                                |
+| FR-013                       | Intent §7 (small always-on service, Docker Compose)                                                                                                                         |
+| FR-014                       | Intent §5 (extensible for later filtering/dedup); `AUTOAGENT-3` / `AUTOAGENT-4`                                                                                             |
+| FR-015                       | Confirmed decision: read and log OpenHands' response body; `Doc/plane-webhook-ingestion.md` (`EventResponse{received, matched, runs_created[], conversations_continued[]}`) |
+| FR-017                       | Set in this spec; OpenHands ignores Plane's inbound headers (`Doc/plane-webhook-ingestion.md`)                                                                              |
+| §3 secret-rotation exception | Confirmed decision: rotate the OpenHands Plane-source secret at cutover                                                                                                     |
+| Non-goals                    | Intent §6; ticket boundaries confirmed by user                                                                                                                              |
+| AC-015                       | `AGENTS.md`                                                                                                                                                                 |
 
 ## 20. Decisions and Assumptions
 
 **Confirmed decisions (user):**
+
 1. New project in this fresh repo; single bounded capability.
 2. Plane points only at the handler; OpenHands no longer receives Plane events directly.
 3. Core receive-verify-forward only; filtering and dedup are separate future tickets.
@@ -485,6 +486,7 @@ helper — not by an automated test.
 17. The handler reads and logs OpenHands' response body (`received`, `matched`, `runs_created`, `conversations_continued`).
 
 **Recommendations (proposed here, not yet confirmed):**
+
 - Fastify over zero-dependency `node:http`.
 - Internal Docker-network HTTP with no published host port.
 - Forward timeout 5s; body cap 1 MB; consecutive-failure threshold 3;
@@ -494,21 +496,22 @@ helper — not by an automated test.
   only the ordering of the steps is provisional.
 
 **Assumptions:**
-| Assumption | If wrong |
-|---|---|
-| Plane's containers can reach the handler over a shared Docker network using an internal HTTP URL | Use the §10 fallback (bridge-published port or reverse proxy with TLS); §12 hardening becomes mandatory and the authenticity gate becomes the only protection |
-| Plane's delivery timeout comfortably exceeds the 5s forward timeout (Plane's value is undocumented for this deployment — confirm at cutover) | Shrink the forward timeout, or move the forward off the request path |
-| The v2 envelope is the shape Plane sends for the current subscription; the alternate `issue`/`action` shape was observed historically | Already handled: FR-004 pass-through plus §7's missing-`event_id` row |
-| A current Node LTS image is acceptable | Pin a different runtime; no design impact |
-| One Plane workspace, one OpenHands destination | Multi-destination routing pulls `AUTOAGENT-3` scope into this spec |
+
+| Assumption                                                                                                                                   | If wrong                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plane's containers can reach the handler over a shared Docker network using an internal HTTP URL                                             | Use the §10 fallback (bridge-published port or reverse proxy with TLS); §12 hardening becomes mandatory and the authenticity gate becomes the only protection |
+| Plane's delivery timeout comfortably exceeds the 5s forward timeout (Plane's value is undocumented for this deployment — confirm at cutover) | Shrink the forward timeout, or move the forward off the request path                                                                                          |
+| The v2 envelope is the shape Plane sends for the current subscription; the alternate `issue`/`action` shape was observed historically        | Already handled: FR-004 pass-through plus §7's missing-`event_id` row                                                                                         |
+| A current Node LTS image is acceptable                                                                                                       | Pin a different runtime; no design impact                                                                                                                     |
+| One Plane workspace, one OpenHands destination                                                                                               | Multi-destination routing pulls `AUTOAGENT-3` scope into this spec                                                                                            |
 
 ## 21. Accepted Risks
 
-| Risk | Severity | Decision |
-|---|---|---|
-| Rejected `4xx` deliveries may count toward Plane's "5 failed attempts → disable webhook" rule; a burst of forged or malformed deliveries could disable the integration. Whether they count is unverified against this Plane version. | high | Accepted (decision 13). G5 is scoped to correctly configured operation. Mitigating by accepting unauthenticated deliveries would defeat the authenticity gate and is rejected. |
-| At-most-once delivery: events arriving while the handler is down past Plane's retry budget, or while OpenHands is down, are lost. | high | Accepted (decision 4); no persistence in this scope. |
-| No replay protection — the HMAC scheme has no timestamp, so a captured valid delivery can be replayed. | medium | Accepted for a non-public, single-workspace deployment. |
-| No verification that `workspace_id` / `webhook_id` match the expected deployment; any delivery signed with the configured secret is forwarded. | medium | Accepted for a single-workspace deployment. |
-| A forward that times out may still have been stored by OpenHands, so a run can exist while the log says `dropped(upstream-timeout)`. | medium | Accepted; the outcome name distinguishes it from a definite non-delivery. |
-| Rotating the OpenHands source secret makes a Plane-URL-only rollback insufficient (§17 step 6). | medium | Accepted as the cost of independent secrets (decision 12). |
+| Risk                                                                                                                                                                                                                                 | Severity | Decision                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Rejected `4xx` deliveries may count toward Plane's "5 failed attempts → disable webhook" rule; a burst of forged or malformed deliveries could disable the integration. Whether they count is unverified against this Plane version. | high     | Accepted (decision 13). G5 is scoped to correctly configured operation. Mitigating by accepting unauthenticated deliveries would defeat the authenticity gate and is rejected. |
+| At-most-once delivery: events arriving while the handler is down past Plane's retry budget, or while OpenHands is down, are lost.                                                                                                    | high     | Accepted (decision 4); no persistence in this scope.                                                                                                                           |
+| No replay protection — the HMAC scheme has no timestamp, so a captured valid delivery can be replayed.                                                                                                                               | medium   | Accepted for a non-public, single-workspace deployment.                                                                                                                        |
+| No verification that `workspace_id` / `webhook_id` match the expected deployment; any delivery signed with the configured secret is forwarded.                                                                                       | medium   | Accepted for a single-workspace deployment.                                                                                                                                    |
+| A forward that times out may still have been stored by OpenHands, so a run can exist while the log says `dropped(upstream-timeout)`.                                                                                                 | medium   | Accepted; the outcome name distinguishes it from a definite non-delivery.                                                                                                      |
+| Rotating the OpenHands source secret makes a Plane-URL-only rollback insufficient (§17 step 6).                                                                                                                                      | medium   | Accepted as the cost of independent secrets (decision 12).                                                                                                                     |
