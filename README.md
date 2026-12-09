@@ -28,20 +28,20 @@ the misconfiguration it is meant to reveal.
 
 Set these in the environment (see `.env.example` and `compose/.env.example`):
 
-| Variable                   | Default    | Purpose                                                      |
-| -------------------------- | ---------- | ------------------------------------------------------------ |
-| `PORT`                     | —          | listen port (required)                                       |
-| `HOST`                     | `0.0.0.0`  | listen address                                               |
-| `WEBHOOK_PATH`             | `/plane`   | path Plane posts to                                          |
-| `HEALTH_PATH`              | `/healthz` | health path                                                  |
-| `OPENHANDS_URL`            | —          | absolute URL of the OpenHands automation endpoint (required) |
-| `PLANE_WEBHOOK_SECRET`     | —          | secret Plane signs with; verifies inbound (required)         |
-| `OPENHANDS_WEBHOOK_SECRET` | —          | secret the handler signs forwards with (required)            |
-| `FORWARD_TIMEOUT_MS`       | `5000`     | bounded timeout for the forward                              |
-| `MAX_BODY_BYTES`           | `1048576`  | request body cap, enforced before authentication             |
-| `FAILURE_THRESHOLD`        | `3`        | consecutive forward failures before `degraded`               |
-| `LOG_LEVEL`                | `info`     | `info` or `debug`                                            |
-| `LOG_BODIES`               | `false`    | opt-in payload logging for local debugging                   |
+| Variable                   | Default    | Purpose                                                                     |
+| -------------------------- | ---------- | --------------------------------------------------------------------------- |
+| `PORT`                     | —          | listen port (required)                                                      |
+| `HOST`                     | `0.0.0.0`  | listen address                                                              |
+| `WEBHOOK_PATH`             | `/plane`   | path Plane posts to                                                         |
+| `HEALTH_PATH`              | `/healthz` | health path                                                                 |
+| `OPENHANDS_URL`            | —          | absolute `http`/`https` URL of the OpenHands automation endpoint (required) |
+| `PLANE_WEBHOOK_SECRET`     | —          | secret Plane signs with; verifies inbound (required)                        |
+| `OPENHANDS_WEBHOOK_SECRET` | —          | secret the handler signs forwards with (required)                           |
+| `FORWARD_TIMEOUT_MS`       | `5000`     | bounded timeout for the forward (max 30000)                                 |
+| `MAX_BODY_BYTES`           | `1048576`  | request body cap, enforced before authentication (max 5242880)              |
+| `FAILURE_THRESHOLD`        | `3`        | consecutive forward failures before `degraded`                              |
+| `LOG_LEVEL`                | `info`     | `info` or `debug`                                                           |
+| `LOG_BODIES`               | `false`    | opt-in payload logging for local debugging                                  |
 
 The two secrets are independent: Plane's source secret in OpenHands is rotated
 at cutover so a single value is not shared.

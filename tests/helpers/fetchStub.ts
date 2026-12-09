@@ -11,6 +11,8 @@ export interface StubOptions {
   status?: number
   body?: string
   error?: Error
+  /** Response headers, used to exercise the upstream response size guard. */
+  headers?: Record<string, string>
   /** Resolve only after this many ms; combined with a short forward timeout it produces a real abort. */
   delayMs?: number
 }
@@ -45,6 +47,7 @@ export function stubFetch(options: StubOptions = {}) {
     return {
       status: options.status ?? 200,
       text: async () => options.body ?? '',
+      ...(options.headers ? { headers: options.headers } : {}),
     }
   }
 

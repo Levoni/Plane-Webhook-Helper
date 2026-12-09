@@ -6,6 +6,13 @@ export type ForwardOutcome =
   | 'dropped(upstream-status)'
   | 'dropped(upstream-timeout)'
   | 'dropped(upstream-unreachable)'
+  | 'dropped(internal)'
+
+/**
+ * OpenHands answers with a small EventResponse; anything larger is either a
+ * proxy error page or a hostile upstream. The body is not parsed past this size.
+ */
+export const MAX_RESPONSE_BYTES = 65_536
 
 /** OpenHands' EventResponse (Doc/plane-webhook-ingestion.md §3 step 9). */
 export interface UpstreamResponseBody {
@@ -26,6 +33,11 @@ type TimeoutOrUnreachable = ForwardResultBase & {
   status: null
 }
 
+type InternalDrop = ForwardResultBase & {
+  outcome: 'dropped(internal)'
+  status: null
+}
+
 /**
  * Discriminated on `outcome` so a successful forward always carries an upstream
  * status, and a timeout/unreachable drop always carries null.
@@ -34,6 +46,7 @@ export type ForwardResult =
   | (ForwardResultBase & { outcome: 'forwarded'; status: number })
   | (ForwardResultBase & { outcome: 'dropped(upstream-status)'; status: number })
   | TimeoutOrUnreachable
+  | InternalDrop
 
 export interface UpstreamRequest {
   method: 'POST'
@@ -42,10 +55,13 @@ export interface UpstreamRequest {
   signal: AbortSignal
 }
 
-export type FetchLike = (
-  url: string,
-  init: UpstreamRequest,
-) => Promise<{ status: number; text: () => Promise<string> }>
+export type FetchLike = (url: string, init: UpstreamRequest) => Promise<UpstreamResponse>
+
+export interface UpstreamResponse {
+  status: number
+  text: () => Promise<string>
+  headers?: Record<string, string>
+}
 
 export function buildOutbound(
   payload: unknown,
@@ -69,7 +85,17 @@ export async function forwardPayload(
   config: HandlerConfig,
   fetchImpl: FetchLike,
 ): Promise<ForwardResult> {
-  const { body, headers } = buildOutbound(payload, config)
+  const built = buildOutboundSafe(payload, config)
+  if (built === null) {
+    return {
+      outcome: 'dropped(internal)',
+      status: null,
+      body: null,
+      reason: 'payload could not be serialized',
+      bodyBytes: 0,
+    }
+  }
+  const { body, headers } = built
   const attempt = await send(config, fetchImpl, headers, body)
   if (attempt.kind === 'error') {
     return { ...attempt.result, bodyBytes: body.length }
@@ -92,8 +118,24 @@ export async function forwardPayload(
   }
 }
 
+/**
+ * A payload that came from JSON.parse should always be serializable, but a
+ * throw here must never reach Plane as a 5xx (Spec §7: every authentic
+ * delivery is answered), so it is contained and reported as an internal drop.
+ */
+function buildOutboundSafe(
+  payload: unknown,
+  config: HandlerConfig,
+): { body: Buffer; headers: Record<string, string> } | null {
+  try {
+    return buildOutbound(payload, config)
+  } catch {
+    return null
+  }
+}
+
 type SendResult =
-  | { kind: 'response'; response: { status: number; text: () => Promise<string> } }
+  | { kind: 'response'; response: UpstreamResponse }
   | { kind: 'error'; result: Omit<TimeoutOrUnreachable, 'bodyBytes'> }
 
 async function send(
@@ -127,12 +169,14 @@ async function send(
   }
 }
 
-async function readJsonBody(response: {
-  text: () => Promise<string>
-}): Promise<UpstreamResponseBody | null> {
+async function readJsonBody(response: UpstreamResponse): Promise<UpstreamResponseBody | null> {
+  const declared = Number(response.headers?.['content-length'])
+  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) return null
   try {
     const text = await response.text()
     if (text === '') return null
+    // A chunked upstream can lie about size, so the parsed body is also gated.
+    if (Buffer.byteLength(text, 'utf8') > MAX_RESPONSE_BYTES) return null
     return JSON.parse(text) as UpstreamResponseBody
   } catch {
     return null

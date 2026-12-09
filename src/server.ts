@@ -12,7 +12,7 @@ function main(): void {
   )
   logger.startup(describeConfig(config))
 
-  const { app } = buildApp({
+  const { app, tracker } = buildApp({
     config,
     logger,
     fetchImpl: (url, init) => globalThis.fetch(url, init),
@@ -29,6 +29,26 @@ function main(): void {
       })
       process.exitCode = 1
     })
+
+  // Stop accepting connections, let in-flight forwards finish, then exit. The
+  // counter is logged because a restart resets it, and a crash loop would
+  // otherwise look healthy on /healthz.
+  const shutdown = (signal: string): void => {
+    logger.info('shutdown', { signal, ...tracker.snapshot() })
+    const deadline = setTimeout(() => process.exit(1), 10_000)
+    deadline.unref()
+    app
+      .close()
+      .then(() => process.exit(0))
+      .catch((error: unknown) => {
+        logger.error('shutdown-failed', {
+          message: error instanceof Error ? error.message : String(error),
+        })
+        process.exit(1)
+      })
+  }
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
+  process.on('SIGINT', () => shutdown('SIGINT'))
 }
 
 try {

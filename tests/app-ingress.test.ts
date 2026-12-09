@@ -87,6 +87,7 @@ describe('AC-004: unauthenticated deliveries are rejected', () => {
       ),
     })
     expect(response.statusCode).toBe(401)
+    expect(app.requests).toHaveLength(0)
     expect(app.logger.deliveries[0]).toMatchObject({
       outcome: 'rejected(auth)',
       reason: 'signature-mismatch',
@@ -104,6 +105,11 @@ describe('AC-004: unauthenticated deliveries are rejected', () => {
       body,
     })
     expect(response.statusCode).toBe(401)
+    expect(app.requests).toHaveLength(0)
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'rejected(auth)',
+      reason: 'signature-mismatch',
+    })
     await app.app.close()
   })
 })

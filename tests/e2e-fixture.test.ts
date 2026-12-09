@@ -51,7 +51,11 @@ describe('AC-003: the payload arrives at OpenHands unchanged', () => {
     expect(forwarded.event_id).toBe('a9e9befa-dfa7-45af-b786-6156c30dad14')
     expect(forwarded.delivery_id).toBe('033bae2a-52b5-47c0-804c-9c84df926d26')
     expect(forwarded.version).toBe('v2')
+    // Plane's own envelope keys, not just the nested data: OpenHands' admission
+    // and dedupe rules read these, and the handler is the only thing between them.
+    expect(forwarded.entity_id).toBe('709afc6a-4b8a-4b66-9c74-0c05a62ae19c')
     const data = forwarded.data as Record<string, unknown>
+    expect(data.updated_by_id).toBe('5718884f-b306-4c73-9799-9b4732abdeb7')
     expect(data.id).toBe('709afc6a-4b8a-4b66-9c74-0c05a62ae19c')
     expect(data.project_id).toBe('36563f2b-b8d0-40dd-9511-ad776f387342')
     expect(data.label_ids).toEqual(['da2906b4-2183-48eb-b0d3-d445673f9940'])

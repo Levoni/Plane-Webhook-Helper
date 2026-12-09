@@ -8,6 +8,11 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 export const SIGNATURE_HEADER = 'X-Plane-Signature'
 
 const PREFIX = 'sha256='
+// Plane's scheme is `hmac_sha256_hex`: exactly 64 lowercase hex characters.
+// Validating the shape first means the buffers handed to timingSafeEqual are
+// always 32 bytes, so a header that is 64 characters but not 64 utf-8 bytes
+// (Node decodes header values as latin1) cannot make it throw.
+const HEX_SIGNATURE = /^[0-9a-f]{64}$/
 
 export function signBody(body: Buffer, secret: string): string {
   return createHmac('sha256', secret).update(body).digest('hex')
@@ -20,8 +25,7 @@ export function verifyPlaneSignature(
 ): boolean {
   if (header === undefined || header === '') return false
   const provided = header.startsWith(PREFIX) ? header.slice(PREFIX.length) : header
+  if (!HEX_SIGNATURE.test(provided)) return false
   const expected = signBody(body, secret)
-  // timingSafeEqual throws on length mismatch, so the length gate comes first.
-  if (provided.length !== expected.length) return false
-  return timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expected, 'utf8'))
+  return timingSafeEqual(Buffer.from(provided, 'hex'), Buffer.from(expected, 'hex'))
 }

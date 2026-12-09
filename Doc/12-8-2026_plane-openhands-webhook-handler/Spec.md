@@ -147,7 +147,7 @@ no test-request path to handle; cutover is verified with a real ticket edit (§1
 outcome, and every terminal outcome is logged:
 
 `rejected(auth)` · `rejected(body)` · `forwarded` · `dropped(upstream-status)` ·
-`dropped(upstream-timeout)` · `dropped(upstream-unreachable)`
+`dropped(upstream-timeout)` · `dropped(upstream-unreachable)` · `dropped(internal)`
 
 **Validation and response rules:**
 
@@ -290,8 +290,20 @@ No conflict with `AGENTS.md`. No framework is implied by `intent.md` beyond "lig
   regenerated. After cutover the two are independent and rotatable separately.
 - **Exposure:** internal Docker network only; no published host port. If the
   fallback topology is used, TLS through the existing reverse proxy is mandatory.
-- **Input hardening:** streaming size cap, JSON content-type enforcement, JSON
-  object check, parse failure rejection.
+- **Input hardening:** streaming size cap enforced before authentication, JSON
+  content-type enforcement (a `charset` parameter is accepted; a missing or
+  different type is refused), JSON object check, parse failure rejection. The
+  signature header must be 64 hex characters (an optional `sha256=` prefix is
+  tolerated); anything else is a mismatch, never an exception. A repeated header
+  value is treated as missing rather than picking one.
+- **Upstream trust:** the target URL scheme is restricted to `http`/`https` — an
+  HMAC of the payload must never be sent over a scheme that would leak it. The
+  upstream response body is not parsed past a fixed size cap (64 KB), so a
+  hostile or misconfigured upstream cannot make the handler allocate without
+  bound.
+- **No 5xx toward Plane:** an unexpected fault is answered `400` before
+  authentication and `202` after it. Plane counts failures and disables a
+  webhook after five, so a handler bug must never look like a delivery failure.
 - **Privacy:** payload content is not retained by the handler; default logs carry
   identifiers only, never ticket descriptions.
 - **Abuse prevention:** size cap plus internal-only exposure. No rate limiting at
@@ -314,22 +326,30 @@ No conflict with `AGENTS.md`. No framework is implied by `intent.md` beyond "lig
   is in scope.
 - **Footprint:** small — tens of MB of memory and negligible CPU at this volume
   (assumption, not a measured requirement).
+- **Idle and slow clients:** the HTTP layer must not leave sockets open
+  indefinitely — connection, request and keep-alive timeouts and a per-socket
+  request cap are set explicitly, because the framework defaults are "no limit".
+  The container additionally carries a memory and process-count limit so a
+  pre-authentication buffer flood ends as a bounded restart rather than host
+  pressure.
 
 ## 14. Reliability and Failure Handling
 
 **Delivery semantics: at-most-once.** An event can be lost; the handler never
 re-delivers an event itself.
 
-| Failure mode                                      | Behavior                                                                                        | Consequence                                                                                                                                                                                                                           |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenHands down or slower than the forward timeout | Drop, log `dropped(upstream-unreachable)` / `dropped(upstream-timeout)`, succeed toward Plane   | Event lost; no run; Plane does not retry (intended). A timeout does not prove non-delivery.                                                                                                                                           |
-| OpenHands returns `4xx`/`5xx`                     | Log `dropped(upstream-status)` with the status and response body fields, succeed toward Plane   | Event lost; visible in logs and, past the threshold, in health status. OpenHands' `200 / matched = 0` case is normal and must not be counted as a failure.                                                                            |
-| Payload with an unusable `event_id`               | Forwarded; OpenHands answers `400`                                                              | Counted as a forward failure like any other non-`2xx`; the health body's last-upstream-status distinguishes a payload problem from a broken secret or a down OpenHands                                                                |
-| Wrong outbound secret                             | Every forward rejected `401` by OpenHands; Plane still sees `202`                               | Plane's failure email never fires. Detected by the `degraded` health endpoint (G7) and by `dropped(upstream-status)` logs.                                                                                                            |
-| Handler container down                            | Plane retries with backoff, up to 5 attempts, then disables the webhook and emails the creator  | Operator is notified by Plane. A redelivered `event_id` is deduped by OpenHands (`matched = 0`, nothing inserted), so no second run starts. Recovery: re-enable the webhook in Plane's UI; events dropped during the outage are gone. |
-| Wrong inbound secret                              | Every delivery rejected `401`                                                                   | Plane records repeated failures and may disable the webhook — visible, diagnosable.                                                                                                                                                   |
-| Re-encode drops a downstream-critical field       | OpenHands matches nothing (`200 / matched = 0`) or returns `400` for an unresolvable `event_id` | Detected by the FR-005 / AC-003 field-preservation tests and by the logged `matched` count.                                                                                                                                           |
-| Process crash mid-delivery                        | In-flight event lost                                                                            | Accepted under at-most-once semantics.                                                                                                                                                                                                |
+| Failure mode                                                             | Behavior                                                                                        | Consequence                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenHands down or slower than the forward timeout                        | Drop, log `dropped(upstream-unreachable)` / `dropped(upstream-timeout)`, succeed toward Plane   | Event lost; no run; Plane does not retry (intended). A timeout does not prove non-delivery.                                                                                                                                           |
+| OpenHands returns `4xx`/`5xx`                                            | Log `dropped(upstream-status)` with the status and response body fields, succeed toward Plane   | Event lost; visible in logs and, past the threshold, in health status. OpenHands' `200 / matched = 0` case is normal and must not be counted as a failure.                                                                            |
+| Payload with an unusable `event_id`                                      | Forwarded; OpenHands answers `400`                                                              | Counted as a forward failure like any other non-`2xx`; the health body's last-upstream-status distinguishes a payload problem from a broken secret or a down OpenHands                                                                |
+| Handler's own fault after authentication (a bug, not a delivery problem) | `202`                                                                                           | no                                                                                                                                                                                                                                    | yes, `dropped(internal)`; counted as a forward failure |
+| Handler's own fault before authentication                                | `400`                                                                                           | no                                                                                                                                                                                                                                    | yes, `rejected(body)` with reason `unhandled-error`    |
+| Wrong outbound secret                                                    | Every forward rejected `401` by OpenHands; Plane still sees `202`                               | Plane's failure email never fires. Detected by the `degraded` health endpoint (G7) and by `dropped(upstream-status)` logs.                                                                                                            |
+| Handler container down                                                   | Plane retries with backoff, up to 5 attempts, then disables the webhook and emails the creator  | Operator is notified by Plane. A redelivered `event_id` is deduped by OpenHands (`matched = 0`, nothing inserted), so no second run starts. Recovery: re-enable the webhook in Plane's UI; events dropped during the outage are gone. |
+| Wrong inbound secret                                                     | Every delivery rejected `401`                                                                   | Plane records repeated failures and may disable the webhook — visible, diagnosable.                                                                                                                                                   |
+| Re-encode drops a downstream-critical field                              | OpenHands matches nothing (`200 / matched = 0`) or returns `400` for an unresolvable `event_id` | Detected by the FR-005 / AC-003 field-preservation tests and by the logged `matched` count.                                                                                                                                           |
+| Process crash mid-delivery                                               | In-flight event lost                                                                            | Accepted under at-most-once semantics.                                                                                                                                                                                                |
 
 **Availability:** restart policy plus healthcheck. **Consistency:** not applicable
 — no state beyond the in-memory failure counter. **Partial failure:** the only
@@ -368,16 +388,22 @@ Settings required (exact names are an implementation detail):
 | OpenHands target URL          | Full automation events URL for the Plane source        | required                |
 | Plane webhook secret          | Verifies inbound deliveries                            | required (secret)       |
 | OpenHands-side Plane secret   | Signs outbound deliveries                              | required (secret)       |
-| Forward timeout               | Max wait for OpenHands                                 | 5000 ms                 |
-| Max body bytes                | Inbound size cap                                       | 1 MB                    |
+| Forward timeout               | Max wait for OpenHands                                 | 5000 ms (max 30 s)      |
+| Max body bytes                | Inbound size cap                                       | 1 MB (max 5 MB)         |
 | Consecutive-failure threshold | Forward failures before health goes `degraded`         | 3                       |
 | Log level                     | info / debug                                           | info                    |
 | Log bodies                    | Opt-in payload logging                                 | false                   |
 
-No feature flags are required. No migrations. Compose-level concerns (restart
-policy, healthcheck, network attachment to the Plane stack, log driver, no
-published host port) are part of the deployment contract and live in the compose
-file committed to this repository.
+No feature flags are required. No migrations. A forward timeout longer than
+Plane's own delivery timeout would make Plane record every delivery as a
+failure, and a size cap large enough to hold a whole request in memory removes
+the only pre-authentication limit, so both settings are refused above the bounds
+above; listen paths must start with `/` and the target URL must be `http`/`https`.
+Compose-level concerns (restart policy, an init process so `SIGTERM` reaches Node
+and in-flight forwards can finish, an environment-aware healthcheck, memory and
+process limits, network attachment to the Plane stack, log driver, no published
+host port) are part of the deployment contract and live in the compose file
+committed to this repository.
 
 ## 17. Implementation Considerations
 
@@ -438,6 +464,8 @@ file committed to this repository.
 | AC-016  | The container runs with a read-only root filesystem and no volumes, and still completes deliveries — proving FR-012 (nothing persisted).                                                                                                                                                                                                                                                                                                                                                      |
 | AC-017  | The upstream stub asserts the outbound request carries exactly `Content-Type: application/json`, `X-Plane-Signature`, and the configured static `User-Agent`, and carries no `X-Plane-Delivery` or `X-Plane-Event` header.                                                                                                                                                                                                                                                                    |
 | AC-018  | A single delivery log line contains every FR-009 field by name: outcome, Plane delivery id, event name, `event_id`, body `delivery_id`, work item id, project id, received timestamp, reason (when not forwarded), upstream status, upstream response fields (when returned), and duration ms.                                                                                                                                                                                                |
+| AC-019  | A signature header that is not 64 hex characters — non-hex, non-ASCII, wrong length, empty — is answered `401` with `rejected(auth)` and nothing forwarded, and a repeated signature header is treated as missing. No unauthenticated request can produce a `5xx`. A fault injected after authentication (a decision seam that throws) is answered `202` with `dropped(internal)` and increments the failure counter.                                                                         |
+| AC-020  | Configuration is refused with a named error for: an `OPENHANDS_URL` whose scheme is not `http`/`https`, a forward timeout above 30 s, a body cap above 5 MB, and a listen path that does not start with `/`. An upstream response declaring (or carrying) more than the response size cap is not parsed, and the delivery still succeeds toward Plane.                                                                                                                                        |
 
 FR-014 (the decision seam) and FR-002's constant-time comparison are structural
 properties, verified by code review at PR time — that verification, decision, and
@@ -484,6 +512,23 @@ helper — not by an automated test.
 15. There is no Plane webhook test button in this deployment, so no test-request handling is specified.
 16. "Preserve every field" means semantic (deep-equal parsed object) equality, not byte equality.
 17. The handler reads and logs OpenHands' response body (`received`, `matched`, `runs_created`, `conversations_continued`).
+
+**Decisions added after the QA review of the implementation branch:**
+
+18. No code path may answer Plane with `5xx`: pre-authentication faults are `400`
+    (`rejected(body)`), post-authentication faults are `202` (`dropped(internal)`) and
+    count as forward failures. Rationale: Plane disables a webhook after five failed
+    deliveries, so a handler bug would otherwise take the pipeline down by itself.
+19. The signature header is validated as 64 hex characters before any buffer
+    comparison, so a malformed header can never reach a constant-time compare with
+    mismatched lengths and throw.
+20. Runtime limits are part of the contract: `http`/`https` only for the upstream
+    URL, a 64 KB cap on parsing the upstream response, explicit HTTP connection /
+    request / keep-alive timeouts and a per-socket request cap, and container memory
+    and PID limits with an init process so `SIGTERM` lets in-flight forwards finish.
+21. `FORWARD_TIMEOUT_MS` is bounded at 30 s (a longer wait makes Plane time out
+    before the handler does) and `MAX_BODY_BYTES` at 5 MB; listen paths must be
+    absolute paths.
 
 **Recommendations (proposed here, not yet confirmed):**
 

@@ -7,6 +7,11 @@ services:
       context: ..
       dockerfile: Dockerfile
     restart: unless-stopped
+    # Node must not be PID 1: SIGTERM has to reach it so in-flight forwards can
+    # finish before the container stops.
+    init: true
+    mem_limit: 128m
+    pids_limit: 128
     read_only: true
     tmpfs:
       - /tmp:size=16m

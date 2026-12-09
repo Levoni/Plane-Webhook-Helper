@@ -41,7 +41,19 @@ export function buildApp(deps: AppDeps): AppHandles {
   const tracker = deps.tracker ?? new FailureTracker(deps.config.failureThreshold)
   const decideFn = deps.decideFn ?? decide
   const now = deps.now ?? (() => new Date())
-  const app = Fastify({ logger: false, bodyLimit: deps.config.maxBodyBytes })
+  // Requests that passed signature verification. Anything that goes wrong after
+  // that point is Plane's problem to answer with 2xx, never a 5xx (Spec §7).
+  const authenticated = new WeakSet<FastifyRequest>()
+  const app = Fastify({
+    logger: false,
+    bodyLimit: deps.config.maxBodyBytes,
+    // Fastify's defaults are all zero (no timeout), which lets an idle or
+    // slow-writing client hold a socket and a request buffer open indefinitely.
+    connectionTimeout: 10_000,
+    requestTimeout: 30_000,
+    keepAliveTimeout: 30_000,
+    maxRequestsPerSocket: 100,
+  })
 
   // The built-in JSON parser would re-serialize the payload, so the signature
   // would no longer cover the transmitted bytes. Capture raw bytes instead.
@@ -62,7 +74,7 @@ export function buildApp(deps: AppDeps): AppHandles {
   })
 
   app.post(deps.config.webhookPath, async (request, reply) =>
-    handleDelivery(deps, tracker, decideFn, now, request, reply),
+    handleDelivery(deps, tracker, decideFn, now, authenticated, request, reply),
   )
 
   app.setNotFoundHandler(async (request, reply) =>
@@ -79,11 +91,29 @@ export function buildApp(deps: AppDeps): AppHandles {
       })
       return reply.code(413).send({ error: 'body-too-large' })
     }
-    deps.logger.error('unhandled-error', {
-      message: error.message,
-      plane_delivery_id: header(request, 'x-plane-delivery'),
+    // No path may answer Plane with 5xx: Plane counts failures and disables a
+    // webhook after five of them. Before authentication an unexpected throw is
+    // a malformed request; after authentication the delivery was already
+    // accepted, so it is logged as an internal drop and answered 202.
+    const base = baseOf(request, now())
+    if (!authenticated.has(request)) {
+      deps.logger.delivery({
+        ...base,
+        outcome: 'rejected(body)',
+        reason: 'unhandled-error',
+        duration_ms: 0,
+      })
+      return reply.code(400).send({ error: 'unhandled-error' })
+    }
+    tracker.recordFailure(null)
+    deps.logger.delivery({
+      ...base,
+      outcome: 'dropped(internal)',
+      reason: 'unhandled-error',
+      upstream_status: null,
+      duration_ms: 0,
     })
-    return reply.code(500).send({ error: 'internal' })
+    return reply.code(202).send({ accepted: false })
   })
 
   return { app, tracker }
@@ -94,6 +124,7 @@ async function handleDelivery(
   tracker: FailureTracker,
   decideFn: (payload: Record<string, unknown>) => Decision,
   now: () => Date,
+  authenticated: WeakSet<FastifyRequest>,
   request: FastifyRequest,
   reply: FastifyReply,
 ) {
@@ -111,6 +142,7 @@ async function handleDelivery(
   if (!verifyPlaneSignature(raw, signature, deps.config.planeSecret)) {
     return rejectAuth(deps, base, reply, startedAt, 'signature-mismatch')
   }
+  authenticated.add(request)
   const parsed = parsePayload(raw)
   if (!parsed.ok) {
     return rejectBody(deps, base, reply, startedAt, 400, parsed.reason)
@@ -252,7 +284,8 @@ function rawBody(request: FastifyRequest): Buffer {
 function header(request: FastifyRequest, name: string): string | null {
   const value = request.headers[name]
   if (typeof value === 'string') return value
-  if (Array.isArray(value)) return value[0] ?? null
+  // A repeated header makes "which value was verified" ambiguous, so it is
+  // treated as absent rather than picking one.
   return null
 }
 
