@@ -15,7 +15,7 @@ export function testConfig(overrides: Partial<HandlerConfig> = {}): HandlerConfi
     planeSecret: TEST_PLANE_SECRET,
     openHandsSecret: TEST_OPENHANDS_SECRET,
     forwardTimeoutMs: 200,
-    maxBodyBytes: 1024,
+    maxBodyBytes: 65536,
     failureThreshold: 3,
     logLevel: 'info',
     logBodies: false,

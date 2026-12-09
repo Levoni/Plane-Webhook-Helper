@@ -15,13 +15,25 @@ export interface UpstreamResponseBody {
   conversations_continued?: unknown[]
 }
 
-export interface ForwardResult {
-  outcome: ForwardOutcome
-  status: number | null
+interface ForwardResultBase {
   body: UpstreamResponseBody | null
   reason?: string
   bodyBytes: number
 }
+
+type TimeoutOrUnreachable = ForwardResultBase & {
+  outcome: 'dropped(upstream-timeout)' | 'dropped(upstream-unreachable)'
+  status: null
+}
+
+/**
+ * Discriminated on `outcome` so a successful forward always carries an upstream
+ * status, and a timeout/unreachable drop always carries null.
+ */
+export type ForwardResult =
+  | (ForwardResultBase & { outcome: 'forwarded'; status: number })
+  | (ForwardResultBase & { outcome: 'dropped(upstream-status)'; status: number })
+  | TimeoutOrUnreachable
 
 export interface UpstreamRequest {
   method: 'POST'
@@ -82,7 +94,7 @@ export async function forwardPayload(
 
 type SendResult =
   | { kind: 'response'; response: { status: number; text: () => Promise<string> } }
-  | { kind: 'error'; result: Omit<ForwardResult, 'bodyBytes'> }
+  | { kind: 'error'; result: Omit<TimeoutOrUnreachable, 'bodyBytes'> }
 
 async function send(
   config: HandlerConfig,
