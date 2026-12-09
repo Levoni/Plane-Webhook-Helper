@@ -113,7 +113,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  */
 function accountIds(env: NodeJS.ProcessEnv, name: string, fallback: string): string[] {
   const raw = env[name] ?? fallback
-  const ids = [...new Set(raw.split(',').map((entry) => entry.trim()).filter(Boolean))]
+  const ids = [
+    ...new Set(
+      raw
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    ),
+  ]
   for (const id of ids) {
     if (!UUID.test(id)) {
       throw new ConfigError(`Invalid setting: ${name} must be a comma-separated list of UUIDs`)
@@ -181,11 +188,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): HandlerConfig {
     quietWindowMs: rangedInt(env, 'QUIET_WINDOW_MS', 60_000, 1_000, 600_000),
     dedupTtlMs: rangedInt(env, 'DEDUP_TTL_MS', 86_400_000, 60_000, 604_800_000),
     guardMaxEntries: rangedInt(env, 'GUARD_MAX_ENTRIES', 10_000, 1, 100_000),
-    suppressedAccountIds: accountIds(
-      env,
-      'SUPPRESSED_ACCOUNT_IDS',
-      DEFAULT_SUPPRESSED_ACCOUNT_IDS,
-    ),
+    suppressedAccountIds: accountIds(env, 'SUPPRESSED_ACCOUNT_IDS', DEFAULT_SUPPRESSED_ACCOUNT_IDS),
   }
   if (config.dedupTtlMs < config.quietWindowMs) {
     throw new ConfigError('Invalid setting: DEDUP_TTL_MS must be at least QUIET_WINDOW_MS')

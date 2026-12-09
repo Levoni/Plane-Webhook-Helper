@@ -74,6 +74,18 @@ export interface GuardSnapshot {
   evictions: number
 }
 
+/** For test doubles of the `Guard` seam: the health body shape never changes (Spec §15). */
+export function emptyGuardSnapshot(): GuardSnapshot {
+  return {
+    forwarded: 0,
+    held: Object.fromEntries(HOLD_REASONS.map((reason) => [reason, 0])) as Record<
+      HoldReason,
+      number
+    >,
+    evictions: 0,
+  }
+}
+
 function fail(reason: Exclude<HoldReason, 'quiet-window'>): Fail {
   return { ok: false, reason }
 }
@@ -83,7 +95,17 @@ function fail(reason: Exclude<HoldReason, 'quiet-window'>): Fail {
  * single-threaded process that is what makes FR-112's atomicity true — there is no
  * await between reading a rule and writing its state.
  */
-export class DeliveryGuard {
+/**
+ * FR-118: the seam the app depends on. The shipped `decideFn` seam was a pure
+ * function of the payload; this one is state- and clock-aware by design (§17).
+ */
+export interface Guard {
+  evaluate(payload: JsonObject): GuardDecision
+  /** FR-120: the nested `guard` object on the health body (Spec §15). */
+  snapshot: () => GuardSnapshot
+}
+
+export class DeliveryGuard implements Guard {
   private readonly seen = new Map<string, SeenEntry>()
   private readonly windows = new Map<string, TicketWindow>()
   private readonly suppressed: Set<string>

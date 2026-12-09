@@ -128,9 +128,9 @@ describe('AC-117: guard settings are validated at startup', () => {
   })
 
   it('rejects DEDUP_TTL_MS shorter than QUIET_WINDOW_MS', () => {
-    expect(() =>
-      loadConfig({ ...base, QUIET_WINDOW_MS: '120000', DEDUP_TTL_MS: '60000' }),
-    ).toThrow('Invalid setting: DEDUP_TTL_MS must be at least QUIET_WINDOW_MS')
+    expect(() => loadConfig({ ...base, QUIET_WINDOW_MS: '120000', DEDUP_TTL_MS: '60000' })).toThrow(
+      'Invalid setting: DEDUP_TTL_MS must be at least QUIET_WINDOW_MS',
+    )
   })
 
   it('rejects GUARD_MAX_ENTRIES outside 1-100000', () => {

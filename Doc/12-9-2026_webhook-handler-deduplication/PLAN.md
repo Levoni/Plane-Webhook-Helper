@@ -14,30 +14,30 @@
 
 ## File Structure
 
-| File | Responsibility | Action |
-| --- | --- | --- |
-| `src/config.ts` | Parse + validate the four new guard settings; fail fast at startup | Modify (`HandlerConfig`, `SafeConfig`, `loadConfig`, `describeConfig`) |
-| `src/identity.ts` | Pure payload → `{shapeOk, eventId, actorId, ticketId, isCreate}`. No state, no I/O | Create |
-| `src/guard.ts` | Guard state (seen events, ticket windows), the fixed rule order, reserve/commit/retract, entry cap + eviction, counters | Create |
-| `src/logging.ts` | Delivery record gains `window_expires_at`, `trigger_event_id` | Modify (`DeliveryRecord`) |
-| `src/app.ts` | Call the guard after parse, commit/retract around the forward, expose guard counters on health | Modify (`AppDeps`, `buildApp`, `acceptAndForward`) |
-| `src/decision.ts` | The inert seam — superseded by `src/guard.ts` | **Delete** (Spec §17, confirmed) |
-| `tests/decision.test.ts` | Pins the old pure-seam contract | **Delete** (Spec §17, confirmed) |
-| `tests/helpers/testConfig.ts` | Guard defaults + the two real account ids | Modify |
-| `tests/helpers/buildTestApp.ts` | Accept `guard` and `now` (fake clock) | Modify |
-| `tests/helpers/clock.ts` | Fake clock — no sleeps in timing tests | Create |
-| `tests/helpers/delivery.ts` | Build + sign a v2 delivery from overrides | Create |
-| `tests/fixtures/plane-v2-label-delivery.json` | A captured `entity_type: "issue_label"` v2 delivery (AC-125) | Create |
-| `tests/identity.test.ts` | Identity extraction table (FR-107/108/109/122) | Create |
-| `tests/guard.test.ts` | Rule order, dedup, windows, cap/eviction, counters, clock skew | Create |
-| `tests/app-guard.test.ts` | End-to-end acceptance: AC-101…AC-113, AC-119…AC-131 | Create |
-| `tests/config.test.ts` | Guard settings validation (AC-117) | Modify (append) |
-| `tests/logging.test.ts` | New record fields (AC-111) | Modify (append) |
-| `tests/app-outcomes.test.ts` | Health body + `event_id` handling + seam change | Modify (Spec §17) |
-| `tests/app-ingress.test.ts` | Raw-body test payload must be a valid v2 envelope | Modify (Spec §17) |
-| `tests/qa-hardening.test.ts` | Seam rename only; assertions unchanged | Modify (Spec §17) |
-| `README.md`, `compose/plane-webhook-handler.yml` | Document the four settings | Modify |
-| `Doc/12-8-2026_plane-openhands-webhook-handler/Spec.md`, `Doc/plane-webhook-ingestion.md` | Carve-outs the new state creates (AGENTS.md: update docs that reference changed behavior) | Modify |
+| File                                                                                      | Responsibility                                                                                                          | Action                                                                 |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `src/config.ts`                                                                           | Parse + validate the four new guard settings; fail fast at startup                                                      | Modify (`HandlerConfig`, `SafeConfig`, `loadConfig`, `describeConfig`) |
+| `src/identity.ts`                                                                         | Pure payload → `{shapeOk, eventId, actorId, ticketId, isCreate}`. No state, no I/O                                      | Create                                                                 |
+| `src/guard.ts`                                                                            | Guard state (seen events, ticket windows), the fixed rule order, reserve/commit/retract, entry cap + eviction, counters | Create                                                                 |
+| `src/logging.ts`                                                                          | Delivery record gains `window_expires_at`, `trigger_event_id`                                                           | Modify (`DeliveryRecord`)                                              |
+| `src/app.ts`                                                                              | Call the guard after parse, commit/retract around the forward, expose guard counters on health                          | Modify (`AppDeps`, `buildApp`, `acceptAndForward`)                     |
+| `src/decision.ts`                                                                         | The inert seam — superseded by `src/guard.ts`                                                                           | **Delete** (Spec §17, confirmed)                                       |
+| `tests/decision.test.ts`                                                                  | Pins the old pure-seam contract                                                                                         | **Delete** (Spec §17, confirmed)                                       |
+| `tests/helpers/testConfig.ts`                                                             | Guard defaults + the two real account ids                                                                               | Modify                                                                 |
+| `tests/helpers/buildTestApp.ts`                                                           | Accept `guard` and `now` (fake clock)                                                                                   | Modify                                                                 |
+| `tests/helpers/clock.ts`                                                                  | Fake clock — no sleeps in timing tests                                                                                  | Create                                                                 |
+| `tests/helpers/delivery.ts`                                                               | Build + sign a v2 delivery from overrides                                                                               | Create                                                                 |
+| `tests/fixtures/plane-v2-label-delivery.json`                                             | A captured `entity_type: "issue_label"` v2 delivery (AC-125)                                                            | Create                                                                 |
+| `tests/identity.test.ts`                                                                  | Identity extraction table (FR-107/108/109/122)                                                                          | Create                                                                 |
+| `tests/guard.test.ts`                                                                     | Rule order, dedup, windows, cap/eviction, counters, clock skew                                                          | Create                                                                 |
+| `tests/app-guard.test.ts`                                                                 | End-to-end acceptance: AC-101…AC-113, AC-119…AC-131                                                                     | Create                                                                 |
+| `tests/config.test.ts`                                                                    | Guard settings validation (AC-117)                                                                                      | Modify (append)                                                        |
+| `tests/logging.test.ts`                                                                   | New record fields (AC-111)                                                                                              | Modify (append)                                                        |
+| `tests/app-outcomes.test.ts`                                                              | Health body + `event_id` handling + seam change                                                                         | Modify (Spec §17)                                                      |
+| `tests/app-ingress.test.ts`                                                               | Raw-body test payload must be a valid v2 envelope                                                                       | Modify (Spec §17)                                                      |
+| `tests/qa-hardening.test.ts`                                                              | Seam rename only; assertions unchanged                                                                                  | Modify (Spec §17)                                                      |
+| `README.md`, `compose/plane-webhook-handler.yml`                                          | Document the four settings                                                                                              | Modify                                                                 |
+| `Doc/12-8-2026_plane-openhands-webhook-handler/Spec.md`, `Doc/plane-webhook-ingestion.md` | Carve-outs the new state creates (AGENTS.md: update docs that reference changed behavior)                               | Modify                                                                 |
 
 **Design decisions locked here, so no task has to improvise:**
 
@@ -135,9 +135,9 @@ describe('AC-117: guard settings are validated at startup', () => {
   })
 
   it('rejects DEDUP_TTL_MS shorter than QUIET_WINDOW_MS', () => {
-    expect(() =>
-      loadConfig({ ...base, QUIET_WINDOW_MS: '120000', DEDUP_TTL_MS: '60000' }),
-    ).toThrow('Invalid setting: DEDUP_TTL_MS must be at least QUIET_WINDOW_MS')
+    expect(() => loadConfig({ ...base, QUIET_WINDOW_MS: '120000', DEDUP_TTL_MS: '60000' })).toThrow(
+      'Invalid setting: DEDUP_TTL_MS must be at least QUIET_WINDOW_MS',
+    )
   })
 
   it('rejects GUARD_MAX_ENTRIES outside 1-100000', () => {
@@ -238,7 +238,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  */
 function accountIds(env: NodeJS.ProcessEnv, name: string, fallback: string): string[] {
   const raw = env[name] ?? fallback
-  const ids = [...new Set(raw.split(',').map((entry) => entry.trim()).filter(Boolean))]
+  const ids = [
+    ...new Set(
+      raw
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    ),
+  ]
   for (const id of ids) {
     if (!UUID.test(id)) {
       throw new ConfigError(`Invalid setting: ${name} must be a comma-separated list of UUIDs`)
@@ -411,7 +418,10 @@ describe('FR-107 / FR-108: acting account', () => {
   })
 
   it('falls back to created_by_id only for workitem.created', () => {
-    const created = payload({ event: 'workitem.created', data: { id: TICKET, created_by_id: HUMAN } })
+    const created = payload({
+      event: 'workitem.created',
+      data: { id: TICKET, created_by_id: HUMAN },
+    })
     expect(extractIdentity(created).actorId).toBe(HUMAN)
     const updated = payload({ data: { id: TICKET, created_by_id: HUMAN } })
     expect(extractIdentity(updated).actorId).toBeNull()
@@ -428,14 +438,20 @@ describe('FR-107 / FR-108: acting account', () => {
 describe('FR-109 / FR-124: ticket identity is data.id, never entity_id', () => {
   it('reads data.id on an issue_label delivery, where entity_id is the label', () => {
     const identity = extractIdentity(
-      payload({ entity_type: 'issue_label', entity_id: 'label-1', data: { id: TICKET, updated_by_id: HUMAN } }),
+      payload({
+        entity_type: 'issue_label',
+        entity_id: 'label-1',
+        data: { id: TICKET, updated_by_id: HUMAN },
+      }),
     )
     expect(identity.ticketId).toBe(TICKET)
   })
 
   it('treats absent, null, number, empty, and whitespace-only as unusable', () => {
     for (const value of [undefined, null, 42, '', '  ']) {
-      expect(extractIdentity(payload({ data: { updated_by_id: HUMAN, id: value } })).ticketId).toBeNull()
+      expect(
+        extractIdentity(payload({ data: { updated_by_id: HUMAN, id: value } })).ticketId,
+      ).toBeNull()
     }
   })
 })
@@ -499,7 +515,9 @@ export function extractIdentity(payload: JsonObject): DeliveryIdentity {
     // FR-107: the creator is only the actor of a `created` event. Attributing an
     // update to the creator would let a human edit of an agent-created ticket be
     // suppressed as agent activity.
-    actorId: isCreate ? (asTrimmedString(data.updated_by_id) ?? asTrimmedString(data.created_by_id)) : asTrimmedString(data.updated_by_id),
+    actorId: isCreate
+      ? (asTrimmedString(data.updated_by_id) ?? asTrimmedString(data.created_by_id))
+      : asTrimmedString(data.updated_by_id),
     ticketId: asTrimmedString(data.id),
     isCreate,
   }
@@ -718,12 +736,7 @@ describe('FR-111 / AC-124: the fixed rule order decides which reason is reported
       ['unusable event_id + unknown actor', v2({ event_id: '', actor: null })],
       ['non-v2 envelope + anything', { event: 'issue', data: { id: TICKET_A } }],
     ]
-    const expected = [
-      'actor-suppressed',
-      'actor-unknown',
-      'event-id-unusable',
-      'unsupported-shape',
-    ]
+    const expected = ['actor-suppressed', 'actor-unknown', 'event-id-unusable', 'unsupported-shape']
     for (const [index, [label, payload]] of pairs.entries()) {
       const { guard } = harness()
       guard.evaluate(payload)
@@ -1033,15 +1046,15 @@ describe('FR-103 / AC-102: the per-ticket quiet window', () => {
 
   it('AC-130: workitem.created forwards, opens a window, and falls back to created_by_id', () => {
     const { guard } = harness()
-    expect(guard.evaluate(v2({ event: 'workitem.created', event_id: 'c1', actor: null })).outcome).toBe(
-      'forward',
-    )
+    expect(
+      guard.evaluate(v2({ event: 'workitem.created', event_id: 'c1', actor: null })).outcome,
+    ).toBe('forward')
     expect(guard.evaluate(v2({ event: 'workitem.created', event_id: 'c2' }))).toMatchObject({
       reason: 'quiet-window',
     })
-    expect(guard.evaluate(v2({ event: 'workitem.updated', event_id: 'u1', actor: null }))).toMatchObject(
-      { reason: 'actor-unknown' },
-    )
+    expect(
+      guard.evaluate(v2({ event: 'workitem.updated', event_id: 'u1', actor: null })),
+    ).toMatchObject({ reason: 'actor-unknown' })
   })
 
   it('AC-129: a backward clock step closes an open window (FR-125)', () => {
@@ -1133,17 +1146,17 @@ Add the map and the counter next to the other private fields:
 Add the quiet-window step as step 7, immediately before `classify` returns the pass:
 
 ```ts
-    const ticketId = identity.ticketId
-    const opened = this.windowFor(ticketId, nowMs)
-    if (opened !== null) {
-      return {
-        ok: false,
-        reason: 'quiet-window',
-        windowExpiresAtMs: opened.expiresAtMs,
-        triggerEventId: opened.triggerEventId,
-      }
-    }
-    return { ok: true, eventId: identity.eventId, ticketId, isCreate: identity.isCreate }
+const ticketId = identity.ticketId
+const opened = this.windowFor(ticketId, nowMs)
+if (opened !== null) {
+  return {
+    ok: false,
+    reason: 'quiet-window',
+    windowExpiresAtMs: opened.expiresAtMs,
+    triggerEventId: opened.triggerEventId,
+  }
+}
+return { ok: true, eventId: identity.eventId, ticketId, isCreate: identity.isCreate }
 ```
 
 Add the window reader. FR-117 requires windows to be checked on every delivery, and FR-125 makes a future-dated window closed:
@@ -1163,33 +1176,33 @@ Add the window reader. FR-117 requires windows to be checked on every delivery, 
 Replace the eligible branch of `evaluate` (everything after the `if (!verdict.ok)` line) with the reserve → open → hand-back sequence:
 
 ```ts
-    const { eventId, ticketId } = verdict
-    this.seen.set(eventId, {
-      firstSeenAtMs: nowMs,
-      expiresAtMs: nowMs + this.config.dedupTtlMs,
-      disposition: 'forwarded',
-    })
-    // FR-103 / FR-105 / FR-112: the window opens at the decision instant, not after
-    // the forward resolves, so two deliveries of one ticket cannot both pass while
-    // one is in flight. A failed forward gives both back.
-    this.windows.set(ticketId, {
-      openedAtMs: nowMs,
-      expiresAtMs: nowMs + this.config.quietWindowMs,
-      triggerEventId: eventId,
-    })
-    return {
-      outcome: 'forward',
-      commit: () => {
-        this.forwarded += 1
-      },
-      retract: () => {
-        this.seen.delete(eventId)
-        const opened = this.windows.get(ticketId)
-        if (opened !== undefined && opened.triggerEventId === eventId) {
-          this.windows.delete(ticketId)
-        }
-      },
+const { eventId, ticketId } = verdict
+this.seen.set(eventId, {
+  firstSeenAtMs: nowMs,
+  expiresAtMs: nowMs + this.config.dedupTtlMs,
+  disposition: 'forwarded',
+})
+// FR-103 / FR-105 / FR-112: the window opens at the decision instant, not after
+// the forward resolves, so two deliveries of one ticket cannot both pass while
+// one is in flight. A failed forward gives both back.
+this.windows.set(ticketId, {
+  openedAtMs: nowMs,
+  expiresAtMs: nowMs + this.config.quietWindowMs,
+  triggerEventId: eventId,
+})
+return {
+  outcome: 'forward',
+  commit: () => {
+    this.forwarded += 1
+  },
+  retract: () => {
+    this.seen.delete(eventId)
+    const opened = this.windows.get(ticketId)
+    if (opened !== undefined && opened.triggerEventId === eventId) {
+      this.windows.delete(ticketId)
     }
+  },
+}
 ```
 
 The `triggerEventId` check in `retract` is load-bearing, not defensive: if this forward fails late, after the window expired and a later event opened a new one, deleting the ticket key would silence that later window.
@@ -1226,7 +1239,7 @@ Replace `hold` so it takes the whole verdict and attaches the window context to 
 and in `evaluate`:
 
 ```ts
-    if (!verdict.ok) return this.hold(verdict, identity, nowMs)
+if (!verdict.ok) return this.hold(verdict, identity, nowMs)
 ```
 
 `fail()` now needs the narrow type — change its signature to:
@@ -1414,7 +1427,7 @@ export interface GuardSnapshot {
 Count the hold at the top of `hold`:
 
 ```ts
-    this.held[verdict.reason] += 1
+this.held[verdict.reason] += 1
 ```
 
 Enforce the cap after every seen write — both in the eligible branch and in `hold`:
@@ -1689,10 +1702,14 @@ describe('AC-112 / AC-101: the guard sits between parse and forward', () => {
     const body = await fixtureText('plane-v2-delivery.json')
     const app = buildTestApp()
     await post(app.app, body, { secret: 'wrong-secret' })
-    await post(app.app, '{"event":"workitem.updated"', { headers: { 'content-type': 'application/json' } })
+    await post(app.app, '{"event":"workitem.updated"', {
+      headers: { 'content-type': 'application/json' },
+    })
     await post(app.app, body)
     expect(app.requests).toHaveLength(1)
-    expect(app.logger.deliveries.filter((line) => line.reason === 'duplicate-event')).toHaveLength(0)
+    expect(app.logger.deliveries.filter((line) => line.reason === 'duplicate-event')).toHaveLength(
+      0,
+    )
     await app.app.close()
   })
 
@@ -1771,9 +1788,9 @@ import { DeliveryGuard, type Guard } from './guard.js'
 In `buildApp`, build the guard after `now` so both share one clock:
 
 ```ts
-  const tracker = deps.tracker ?? new FailureTracker(deps.config.failureThreshold)
-  const now = deps.now ?? (() => new Date())
-  const guard = deps.guard ?? new DeliveryGuard(deps.config, now, deps.logger)
+const tracker = deps.tracker ?? new FailureTracker(deps.config.failureThreshold)
+const now = deps.now ?? (() => new Date())
+const guard = deps.guard ?? new DeliveryGuard(deps.config, now, deps.logger)
 ```
 
 Pass `guard` instead of `decideFn` to `handleDelivery`, and change both function signatures:
@@ -1803,44 +1820,44 @@ async function acceptAndForward(
 Replace the decision block in `acceptAndForward`:
 
 ```ts
-  const decision = guard.evaluate(payload)
-  if (decision.outcome === 'hold') {
-    // FR-113: a held-back delivery is answered exactly as the shipped handler
-    // answers a rule denial. FR-114: a guard denial always carries a reason, so the
-    // shipped `rule-denied` fallback is gone.
-    deps.logger.delivery({
-      ...record,
-      outcome: 'dropped(rule)',
-      reason: decision.reason,
-      window_expires_at: decision.windowExpiresAt?.toISOString(),
-      trigger_event_id: decision.triggerEventId,
-      warnings,
-      duration_ms: elapsed(now, startedAt),
-      body: payload,
-    })
-    return reply.code(202).send({ accepted: true })
-  }
+const decision = guard.evaluate(payload)
+if (decision.outcome === 'hold') {
+  // FR-113: a held-back delivery is answered exactly as the shipped handler
+  // answers a rule denial. FR-114: a guard denial always carries a reason, so the
+  // shipped `rule-denied` fallback is gone.
+  deps.logger.delivery({
+    ...record,
+    outcome: 'dropped(rule)',
+    reason: decision.reason,
+    window_expires_at: decision.windowExpiresAt?.toISOString(),
+    trigger_event_id: decision.triggerEventId,
+    warnings,
+    duration_ms: elapsed(now, startedAt),
+    body: payload,
+  })
+  return reply.code(202).send({ accepted: true })
+}
 ```
 
 Replace the post-forward block so the reserve is committed or given back:
 
 ```ts
-  const result = await forwardPayload(payload, deps.config, deps.fetchImpl)
-  if (result.outcome === 'forwarded') {
-    tracker.recordSuccess(result.status)
-    decision.commit()
-  } else {
-    // FR-105: a failed forward must not consume the ticket window or burn Plane's
-    // retry budget — give both back so the redelivery can succeed.
-    tracker.recordFailure(result.status)
-    decision.retract()
-  }
+const result = await forwardPayload(payload, deps.config, deps.fetchImpl)
+if (result.outcome === 'forwarded') {
+  tracker.recordSuccess(result.status)
+  decision.commit()
+} else {
+  // FR-105: a failed forward must not consume the ticket window or burn Plane's
+  // retry budget — give both back so the redelivery can succeed.
+  tracker.recordFailure(result.status)
+  decision.retract()
+}
 ```
 
 Extend the health route (FR-120, Spec §15):
 
 ```ts
-    return reply.code(200).send({ ...tracker.snapshot(), guard: guard.snapshot() })
+return reply.code(200).send({ ...tracker.snapshot(), guard: guard.snapshot() })
 ```
 
 Add `guard` to `AppHandles` so tests can read counters without an HTTP round trip:
@@ -1926,8 +1943,8 @@ function health(status: 'ok' | 'degraded', failures: number, lastStatus: number 
 2. AC-009 (`:135-165`) posts the same fixture twice to one app. With the guard the second post is `duplicate-event` and never reaches the upstream, so the degraded transition would never happen. Give the second post its own `event_id`:
 
 ```ts
-    await postDelivery(app, body)
-    await postDelivery(app, withEventId(body, 'second-event'))
+await postDelivery(app, body)
+await postDelivery(app, withEventId(body, 'second-event'))
 ```
 
 3. AC-013 (`:170-194`, `:196-211`) — the behavior is confirmed changed (R1). Retitle the block and rewrite both tests:
@@ -1936,7 +1953,9 @@ function health(status: 'ok' | 'degraded', failures: number, lastStatus: number 
 describe('AC-123: a payload with no usable event_id is held back', () => {
   it('holds the Shape B fixture as unsupported-shape and forwards nothing', async () => {
     const body = await fixture('plane-shape-b.json')
-    const app = buildTestApp({ upstream: { status: 400, body: '{"detail":"Invalid body delivery ID"}' } })
+    const app = buildTestApp({
+      upstream: { status: 400, body: '{"detail":"Invalid body delivery ID"}' },
+    })
     const response = await postDelivery(app, body)
     expect(response.statusCode).toBe(202)
     expect(app.requests).toHaveLength(0)
@@ -1950,18 +1969,32 @@ describe('AC-123: a payload with no usable event_id is held back', () => {
 
   it('holds empty, non-string, and over-long event_id values as event-id-unusable', async () => {
     const cases: [string, string][] = [
-      ['event_id-empty', '{"event":"workitem.updated","entity_type":"issue","event_id":"","data":{"id":"i1","updated_by_id":"u1"}}'],
-      ['event_id-not-a-string', '{"event":"workitem.updated","entity_type":"issue","event_id":42,"data":{"id":"i1","updated_by_id":"u1"}}'],
-      ['event_id-too-long', `{"event":"workitem.updated","entity_type":"issue","event_id":"${'x'.repeat(256)}","data":{"id":"i1","updated_by_id":"u1"}}`],
+      [
+        'event_id-empty',
+        '{"event":"workitem.updated","entity_type":"issue","event_id":"","data":{"id":"i1","updated_by_id":"u1"}}',
+      ],
+      [
+        'event_id-not-a-string',
+        '{"event":"workitem.updated","entity_type":"issue","event_id":42,"data":{"id":"i1","updated_by_id":"u1"}}',
+      ],
+      [
+        'event_id-too-long',
+        `{"event":"workitem.updated","entity_type":"issue","event_id":"${'x'.repeat(256)}","data":{"id":"i1","updated_by_id":"u1"}}`,
+      ],
     ]
     for (const [reason, json] of cases) {
       const app = buildTestApp()
       const response = await postDelivery(app, Buffer.from(json, 'utf8'))
       expect(response.statusCode).toBe(202)
-      expect(app.logger.deliveries[0]).toMatchObject({ outcome: 'dropped(rule)', reason: 'event-id-unusable' })
+      expect(app.logger.deliveries[0]).toMatchObject({
+        outcome: 'dropped(rule)',
+        reason: 'event-id-unusable',
+      })
       expect(app.requests).toHaveLength(0)
       // The shipped payload-warning line is unchanged: it is a warn line, not a delivery line.
-      expect(app.logger.lines.filter((line) => line.message === 'payload-warning')[0]).toMatchObject({ reason })
+      expect(
+        app.logger.lines.filter((line) => line.message === 'payload-warning')[0],
+      ).toMatchObject({ reason })
       await app.app.close()
     }
   })
@@ -1987,7 +2020,10 @@ describe('FR-118: the guard seam', () => {
     expect(response.statusCode).toBe(202)
     expect(response.json()).toEqual({ accepted: true })
     expect(app.requests).toHaveLength(0)
-    expect(app.logger.deliveries[0]).toMatchObject({ outcome: 'dropped(rule)', reason: 'actor-suppressed' })
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'dropped(rule)',
+      reason: 'actor-suppressed',
+    })
     await app.app.close()
   })
 
@@ -2006,10 +2042,10 @@ describe('FR-118: the guard seam', () => {
 5. `:19-36` and `:53` post the same fixture twice to one app instance. Split them across two `buildTestApp()` calls, or give the second post a distinct `event_id` with `withEventId`. The raw-body test at `:124` posts `{"event":"workitem.created","event_id":"e1","data":{"id":"i1"}}`, which the guard now holds as `unsupported-shape`; add the fields the guard needs so the test still exercises the raw-body path:
 
 ```ts
-    const body = Buffer.from(
-      '{"event":"workitem.created","entity_type":"issue","event_id":"e1","data":{"id":"i1","updated_by_id":"u1"}}',
-      'utf8',
-    )
+const body = Buffer.from(
+  '{"event":"workitem.created","entity_type":"issue","event_id":"e1","data":{"id":"i1","updated_by_id":"u1"}}',
+  'utf8',
+)
 ```
 
 `tests/qa-hardening.test.ts`
@@ -2342,7 +2378,10 @@ describe('FR-122 / FR-126: envelope rules at the HTTP boundary', () => {
     ]
     for (const [reason, dataOverride] of cases) {
       const app = buildTestApp()
-      const response = await post(app.app, withData(await fixtureText('plane-v2-delivery.json'), dataOverride))
+      const response = await post(
+        app.app,
+        withData(await fixtureText('plane-v2-delivery.json'), dataOverride),
+      )
       expect(response.statusCode, reason).toBe(202)
       expect(response.json(), reason).toEqual({ accepted: true })
       expect(app.requests, reason).toHaveLength(0)
@@ -2410,12 +2449,12 @@ AGENTS.md requires updating docs that reference changed behavior. The shipped sp
 
 Add four rows to the environment table, matching the existing column style:
 
-| Variable | Default | Notes |
-| --- | --- | --- |
-| `QUIET_WINDOW_MS` | `60000` | Per-ticket quiet window, 1000–600000. The first eligible change on a ticket forwards; later changes inside the window are held back. |
-| `DEDUP_TTL_MS` | `86400000` | How long a seen `event_id` is remembered, 60000–604800000. Must be ≥ `QUIET_WINDOW_MS`. |
-| `GUARD_MAX_ENTRIES` | `10000` | Cap on the seen-event map, 1–100000. Oldest entries are evicted first and the eviction is logged. |
-| `SUPPRESSED_ACCOUNT_IDS` | `1658d4fd-883a-48d0-9772-2130945bc2c2` | Comma-separated Plane user ids whose changes never start automation. Set it to empty to disable suppression. |
+| Variable                 | Default                                | Notes                                                                                                                                |
+| ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `QUIET_WINDOW_MS`        | `60000`                                | Per-ticket quiet window, 1000–600000. The first eligible change on a ticket forwards; later changes inside the window are held back. |
+| `DEDUP_TTL_MS`           | `86400000`                             | How long a seen `event_id` is remembered, 60000–604800000. Must be ≥ `QUIET_WINDOW_MS`.                                              |
+| `GUARD_MAX_ENTRIES`      | `10000`                                | Cap on the seen-event map, 1–100000. Oldest entries are evicted first and the eviction is logged.                                    |
+| `SUPPRESSED_ACCOUNT_IDS` | `1658d4fd-883a-48d0-9772-2130945bc2c2` | Comma-separated Plane user ids whose changes never start automation. Set it to empty to disable suppression.                         |
 
 Update the `/healthz` row to say the body also carries the `guard` counters object, and add one short paragraph under the behavior section:
 
@@ -2426,10 +2465,10 @@ Update the `/healthz` row to say the body also carries the `guard` counters obje
 Add to the env block, keeping the existing style (no secrets, plain strings):
 
 ```yaml
-      QUIET_WINDOW_MS: "60000"
-      DEDUP_TTL_MS: "86400000"
-      GUARD_MAX_ENTRIES: "10000"
-      SUPPRESSED_ACCOUNT_IDS: "1658d4fd-883a-48d0-9772-2130945bc2c2"
+QUIET_WINDOW_MS: '60000'
+DEDUP_TTL_MS: '86400000'
+GUARD_MAX_ENTRIES: '10000'
+SUPPRESSED_ACCOUNT_IDS: '1658d4fd-883a-48d0-9772-2130945bc2c2'
 ```
 
 Do not add a volume or tmpfs for guard state (FR-116): the container stays read-only with no volumes, which is what AC-118 re-checks.
@@ -2547,15 +2586,15 @@ git worktree remove ../Plane-Webhook-Helper--feat-webhook-dedup
 
 ## Traceability
 
-| Acceptance criterion | Task |
-| --- | --- |
-| AC-101, AC-105, AC-108, AC-109, AC-122, AC-123, AC-124, AC-127, AC-131 | 3 (guard unit), 7 and 10 (HTTP level) |
-| AC-102, AC-103, AC-104, AC-106, AC-107, AC-111, AC-125, AC-130 | 4 (guard unit), 6 (log fields), 9 and 10 (HTTP level) |
-| AC-110, AC-112, AC-113, AC-114 | 7 |
-| AC-115, AC-116 | 5 (guard unit), 8 (HTTP level) |
-| AC-117 | 1 |
-| AC-118 | 12 Step 7 |
-| AC-119 | 7 |
-| AC-120 | 7 and 8 |
-| AC-121 | 12 Steps 1-3 (automated half); manual half needs a live Plane instance |
-| AC-126, AC-128, AC-129 | 4 and 8, 7, 9 |
+| Acceptance criterion                                                   | Task                                                                   |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| AC-101, AC-105, AC-108, AC-109, AC-122, AC-123, AC-124, AC-127, AC-131 | 3 (guard unit), 7 and 10 (HTTP level)                                  |
+| AC-102, AC-103, AC-104, AC-106, AC-107, AC-111, AC-125, AC-130         | 4 (guard unit), 6 (log fields), 9 and 10 (HTTP level)                  |
+| AC-110, AC-112, AC-113, AC-114                                         | 7                                                                      |
+| AC-115, AC-116                                                         | 5 (guard unit), 8 (HTTP level)                                         |
+| AC-117                                                                 | 1                                                                      |
+| AC-118                                                                 | 12 Step 7                                                              |
+| AC-119                                                                 | 7                                                                      |
+| AC-120                                                                 | 7 and 8                                                                |
+| AC-121                                                                 | 12 Steps 1-3 (automated half); manual half needs a live Plane instance |
+| AC-126, AC-128, AC-129                                                 | 4 and 8, 7, 9                                                          |

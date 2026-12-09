@@ -77,12 +77,7 @@ describe('FR-111 / AC-124: the fixed rule order decides which reason is reported
       ['unusable event_id + unknown actor', v2({ event_id: '', actor: null })],
       ['non-v2 envelope + anything', { event: 'issue', data: { id: TICKET_A } }],
     ]
-    const expected = [
-      'actor-suppressed',
-      'actor-unknown',
-      'event-id-unusable',
-      'unsupported-shape',
-    ]
+    const expected = ['actor-suppressed', 'actor-unknown', 'event-id-unusable', 'unsupported-shape']
     for (const [index, [label, payload]] of pairs.entries()) {
       const { guard } = harness()
       guard.evaluate(payload)
@@ -203,7 +198,9 @@ describe('FR-103 / AC-102: the per-ticket quiet window', () => {
     guard.evaluate(v2({ event_id: 'opener' }))
     clock.advance(5_000)
     const decision = guard.evaluate(v2({ event_id: 'late' }))
-    expect(decision.windowExpiresAt?.getTime()).toBe(clock.nowMs() + testConfig().quietWindowMs - 5_000)
+    expect(decision.windowExpiresAt?.getTime()).toBe(
+      clock.nowMs() + testConfig().quietWindowMs - 5_000,
+    )
     expect(decision.triggerEventId).toBe('opener')
   })
 

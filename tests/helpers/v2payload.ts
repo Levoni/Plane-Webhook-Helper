@@ -7,6 +7,7 @@ export const LABEL_A = 'da2906b4-2183-48eb-b0d3-d445673f9940'
 export const PROJECT_A = '36563f2b-b8d0-40dd-9511-ad776f387342'
 
 export interface V2Options {
+  /** `null` models an unusable event identity: the key is left off entirely. */
   event_id?: string | null
   event?: string
   entity_type?: string
@@ -14,7 +15,17 @@ export interface V2Options {
   /** `null` models an unusable actor: the key is left off entirely. */
   actor?: string | null
   created_by?: string | null
+  /** `null` models an unusable ticket: the key is left off entirely. */
   ticket?: string | null
+}
+
+/** `undefined` means "use the default"; `null` means "leave the key off". */
+function resolve<T>(value: T | null | undefined, fallback: T): T | null {
+  return value === undefined ? fallback : value
+}
+
+function setIfPresent(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (value !== null && value !== undefined) target[key] = value
 }
 
 /**
@@ -23,26 +34,25 @@ export interface V2Options {
  * to model a label change, where the two ids differ (FR-124).
  */
 export function v2(options: V2Options): Record<string, unknown> {
-  const ticket = options.ticket === undefined ? TICKET_A : options.ticket
+  const ticket = resolve(options.ticket, TICKET_A)
   const data: Record<string, unknown> = {
     project_id: PROJECT_A,
     name: 'Wire the webhook handler',
     label_ids: [LABEL_A],
   }
-  if (ticket !== null) data.id = ticket
-  if (options.actor !== null) data.updated_by_id = options.actor ?? TEST_HUMAN_ID
-  if (options.created_by !== null) data.created_by_id = options.created_by ?? TEST_HUMAN_ID
+  setIfPresent(data, 'id', ticket)
+  setIfPresent(data, 'updated_by_id', resolve(options.actor, TEST_HUMAN_ID))
+  setIfPresent(data, 'created_by_id', resolve(options.created_by, TEST_HUMAN_ID))
+
   const payload: Record<string, unknown> = {
     version: 'v2',
     delivery_id: 'd1',
-    entity_id: options.entity_id ?? ticket,
-    entity_type: options.entity_type ?? 'issue',
-    event: options.event ?? 'workitem.updated',
+    entity_id: resolve(options.entity_id, ticket),
+    entity_type: resolve(options.entity_type, 'issue'),
+    event: resolve(options.event, 'workitem.updated'),
     previous_attributes: { name: 'Wire the webhook handler' },
     data,
   }
-  if (options.event_id !== null) {
-    payload.event_id = options.event_id === undefined ? 'e1' : options.event_id
-  }
+  setIfPresent(payload, 'event_id', resolve(options.event_id, 'e1'))
   return payload
 }

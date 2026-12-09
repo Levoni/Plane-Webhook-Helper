@@ -245,9 +245,12 @@ describe('raw body capture', () => {
   it('verifies the exact bytes Plane sent and re-serializes on the way out', async () => {
     // Whitespace here is deliberate: it makes the inbound bytes differ from the
     // outbound ones, which is why the outbound signature must be computed over
-    // the buffer that is actually transmitted (AC-014).
+    // the buffer that is actually transmitted (AC-014). The envelope fields the
+    // guard needs (FR-122) are present so this delivery stays eligible: a delivery
+    // the guard holds back is never forwarded, and this test needs the bytes on
+    // the way out.
     const raw = Buffer.from(
-      '{\n  "event": "workitem.created",\n  "event_id": "e1",\n  "data": { "id": "i1" }\n}\n',
+      '{\n  "event": "workitem.created",\n  "entity_type": "issue",\n  "event_id": "e1",\n  "data": { "id": "i1", "updated_by_id": "u1" }\n}\n',
       'utf8',
     )
     const captured = captureLogger()
