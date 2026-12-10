@@ -57,9 +57,14 @@ function actorOfCreate(data: JsonObject): string | null {
 }
 
 function asEventId(value: unknown): string | null {
-  const id = asTrimmedString(value)
-  if (id === null || id.length > MAX_EVENT_ID_LENGTH) return null
-  return id
+  if (typeof value !== 'string') return null
+  // The length is measured on the raw value, exactly as `eventIdProblem` does in
+  // src/payload.ts: the raw value is what gets forwarded, so the guard and the
+  // `payload-warning` line must agree about what counts as too long. Trimming first
+  // would let a padded id through the guard while the warning still fired.
+  if (value.length === 0 || value.length > MAX_EVENT_ID_LENGTH) return null
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
 }
 
 function asTrimmedString(value: unknown): string | null {

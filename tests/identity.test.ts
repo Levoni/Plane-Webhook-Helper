@@ -66,6 +66,14 @@ describe('FR-123 / FR-124: event identity', () => {
   it('accepts exactly 255 characters', () => {
     expect(extractIdentity(payload({ event_id: 'x'.repeat(255) })).eventId).toBe('x'.repeat(255))
   })
+
+  it('measures the length on the raw value, so it agrees with the payload warning', () => {
+    // `eventIdProblem` in src/payload.ts warns on the raw value, and the raw value
+    // is what gets forwarded. A padded id must be unusable in both places.
+    const padded = `  ${'x'.repeat(255)}  `
+    expect(extractIdentity(payload({ event_id: padded })).eventId).toBeNull()
+    expect(extractIdentity(payload({ event_id: `  e1  ` })).eventId).toBe('e1')
+  })
 })
 
 describe('FR-107 / FR-108: acting account', () => {
