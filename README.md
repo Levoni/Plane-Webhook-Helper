@@ -45,8 +45,8 @@ Set these in the environment (see `.env.example` and `compose/.env.example`):
 | `FORWARD_TIMEOUT_MS`       | `5000`     | bounded timeout for the forward (max 30000)                                 |
 | `MAX_BODY_BYTES`           | `1048576`  | request body cap, enforced before authentication (max 5242880)              |
 | `FAILURE_THRESHOLD`        | `3`        | consecutive forward failures before `degraded`                              |
-| `QUIET_WINDOW_MS`          | `60000`    | per-ticket window that holds back follow-on activity (max 3600000)          |
-| `DEDUP_TTL_MS`             | `86400000` | how long an event identity is remembered (max 604800000)                    |
+| `QUIET_WINDOW_MS`          | `60000`    | per-ticket window that holds back follow-on activity (`1000`–`600000`)      |
+| `DEDUP_TTL_MS`             | `86400000` | how long an event identity is remembered (`60000`–`604800000`)              |
 | `GUARD_MAX_ENTRIES`        | `10000`    | cap on remembered event identities, oldest evicted first (max 100000)       |
 | `SUPPRESSED_ACCOUNT_IDS`   | agent id   | comma-separated account ids whose activity is held back                     |
 | `LOG_LEVEL`                | `info`     | `info` or `debug`                                                           |
@@ -55,6 +55,9 @@ Set these in the environment (see `.env.example` and `compose/.env.example`):
 `SUPPRESSED_ACCOUNT_IDS` defaults to the OpenHands agent account
 (`1658d4fd-883a-48d0-9772-2130945bc2c2`), so the agent's own writes on a ticket
 it is working never re-trigger it. Set it to empty to suppress nothing.
+
+`DEDUP_TTL_MS` must be at least `QUIET_WINDOW_MS`; a pair that violates this
+stops startup with a message naming the setting.
 
 ### One replica only
 

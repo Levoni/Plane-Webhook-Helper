@@ -274,9 +274,19 @@ also why `SUPPRESSED_ACCOUNT_IDS` defaults to it (§5 of the dedup spec).
 | -------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Ticket   | `data.id`                                                                          | **Not** `entity_id`: on an `issue_label` delivery `entity_id` is the **label** id, so keying on it would let one ticket be forwarded twice (FR-109 / AC-125) |
 | Actor    | `data.updated_by_id`                                                               | For `workitem.created` only, `data.created_by_id` is used when `updated_by_id` is absent (FR-107)                                                            |
-| Event    | `event_id` at the top level                                                        | Trimmed, non-empty, ≤ 255 chars; anything else is `event-id-unusable` (FR-123)                                                                               |
+| Event    | `event_id` at the top level                                                        | Non-empty and ≤ 255 chars, measured on the **raw** value so it agrees with the `payload-warning` line; the stored key is trimmed (FR-123)                    |
 | Envelope | `event` ∈ the two scopes, `entity_type` ∈ `issue`, `issue_label`, `data` an object | Anything else is `unsupported-shape` (FR-122)                                                                                                                |
 
 The log's `work_item_id` field still comes from `entity_id` (`src/payload.ts`), so
 on a label delivery it names the label. That is a display field only — guard
 decisions key on `data.id`.
+
+### Runbook: nothing is forwarding
+
+Check `held.actor-suppressed` on `/healthz`. If it climbs on every delivery,
+`SUPPRESSED_ACCOUNT_IDS` names an account that signs all of the traffic — most
+often the human's own id pasted in place of the agent's. Startup validates that
+every entry is a UUID, but nothing can tell an agent id from a human id, so a
+mis-set list suppresses everything with no startup warning. Set the list to the
+agent account only, or to empty to suppress nothing; `describeConfig` prints the
+resolved list on the startup line.

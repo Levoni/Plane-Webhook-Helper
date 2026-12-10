@@ -2641,3 +2641,44 @@ is unchanged in every case.
     `UpstreamResponse` (`Headers` vs `Record<string, string>`). `npm run check`
     never runs `tsc`, so CI is green; the Dockerfile's `RUN npm run build` fails.
     Fixed on this branch so the AC-118 container check can run.
+
+### QA review fixes (2026-12-09, after Task 12 Step 6)
+
+The independent QA review (0 critical, 2 high, 5 medium, 4 low) found:
+
+1. **HIGH-1 — `windows` grew without bound.** A window was reclaimed only when a
+   delivery arrived for that same ticket, so the map converged on one entry per
+   ticket ever touched, contradicting Spec §13. `evaluate` now calls
+   `sweepWindows(nowMs)` first, which drops expired and future-dated windows;
+   `windowFor` lost its now-unreachable expiry branch. Pinned by a `debugWindows()`
+   assertion plus a test that the sweep never closes an open window.
+2. **HIGH-2 — a follow-on delivery held by a window whose forward then fails is not
+   replayed.** Accepted, not fixed: the ack-`202`-on-failure contract is shipped
+   behaviour and Plane retries on status code, not body, so `accepted:false` buys
+   nothing. Recorded as a row in Spec §14 and pinned by a test that the next edit
+   on that ticket does forward.
+3. **MED-1 — the `event_id` length rule disagreed between layers.** `asEventId`
+   trimmed before measuring, so a padded 261-char id passed the guard while
+   `eventIdProblem` in `src/payload.ts:29` still warned `event_id-too-long` and
+   OpenHands rejected the forwarded value. Length is now measured on the raw value
+   in both places.
+4. **MED-2 — eviction followed Map insertion order, not `first_seen_at`** (AC-115).
+   The old comment's premise was false: an entry deleted as expired is re-inserted
+   at the tail with its older stamp. `enforceCap` now sorts by `firstSeenAtMs`.
+5. **MED-3 — the oversized-`413` row of AC-128 had no guard-state assertion.** Added
+   (cap set to the fixture length so the same body is acceptable afterwards).
+6. **MED-4 — AC-111's "absent, not null" was asserted only at logger level with a
+   hand-built record.** Added app-level `not.toHaveProperty` assertions on a
+   `duplicate-event` line.
+7. **MED-5 — the `fetch` header flattening was untested** (`src/server.ts` is
+   excluded from coverage). Extracted to `src/fetch-adapter.ts` with two tests; a
+   regression there silently skips the `content-length` guard in
+   `src/forwarder.ts:173`.
+8. **LOW-1** — runbook note added to `Doc/plane-webhook-ingestion.md`.
+   **LOW-2** — `emptyGuardSnapshot` moved from `src/guard.ts` to
+   `tests/helpers/guardSnapshot.ts`. **LOW-3** — accepted: a guard fault counting
+   as a forward failure is what AC-120 specifies. **LOW-4** — partially covered by
+   the MED-4 assertions; the hold-line key set stays unpinned by design.
+
+After the fixes: 210 tests, coverage 96.82 statements / 96.06 branches / 96.47
+functions / 97.38 lines, `tsc --noEmit` clean, lint clean.
