@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { DeliveryGuard, emptyGuardSnapshot } from '../src/guard.js'
+import { fakeClock } from './helpers/clock.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
 import { post, withActor, withEventId } from './helpers/delivery.js'
 import { fixtureText } from './helpers/fixtures.js'
@@ -225,3 +226,125 @@ describe('AC-120 / FR-121: the guard throwing keeps the shipped fault path', () 
     await app.app.close()
   })
 })
+
+describe('AC-103 / AC-127 / AC-129: the injected clock', () => {
+  it('forwards again once the quiet window has passed', async () => {
+    const clock = fakeClock()
+    const app = buildTestApp({ now: clock.now })
+    const body = await fixtureText('plane-v2-delivery.json')
+    await post(app.app, body)
+    clock.advance(59_000)
+    await post(app.app, withEventId(body, 'inside-window'))
+    clock.advance(2_000)
+    await post(app.app, withEventId(body, 'after-window'))
+    expect(app.requests).toHaveLength(2)
+    expect(app.logger.deliveries.filter((line) => line.reason === 'quiet-window')).toHaveLength(1)
+    await app.app.close()
+  })
+
+  it('forwards the same event_id again after the dedup window', async () => {
+    const clock = fakeClock()
+    const app = buildTestApp({ now: clock.now })
+    const body = await fixtureText('plane-v2-delivery.json')
+    await post(app.app, body)
+    clock.advance(86_400_000 + 1)
+    await post(app.app, body)
+    expect(app.requests).toHaveLength(2)
+    await app.app.close()
+  })
+
+  it('a backward clock step closes the window and forgets the event', async () => {
+    const clock = fakeClock()
+    const app = buildTestApp({ now: clock.now })
+    const body = await fixtureText('plane-v2-delivery.json')
+    await post(app.app, body)
+    clock.set(clock.nowMs() - 86_400_001)
+    await post(app.app, body)
+    expect(app.requests).toHaveLength(2)
+    await app.app.close()
+  })
+})
+
+describe('AC-125 / FR-124: label deliveries key on the ticket', () => {
+  it('forwards a label delivery and holds a second event on the same ticket', async () => {
+    const label = await fixtureText('plane-v2-label-delivery.json')
+    const issue = await fixtureText('plane-v2-delivery.json')
+    const app = buildTestApp()
+    await post(app.app, label)
+    expect(app.requests).toHaveLength(1)
+    // The shipped log field is entity_id (src/payload.ts:52), which on a label
+    // delivery is the label. The window keys on data.id, which is the ticket.
+    expect(app.logger.deliveries[0]?.work_item_id).toBe('da2906b4-2183-48eb-b0d3-d445673f9940')
+    // Same ticket (data.id), different event_id: one user action, one run.
+    await post(app.app, issue)
+    expect(app.requests).toHaveLength(1)
+    expect(app.logger.deliveries[1]).toMatchObject({
+      outcome: 'dropped(rule)',
+      reason: 'quiet-window',
+      work_item_id: '709afc6a-4b8a-4b66-9c74-0c05a62ae19c',
+    })
+    await app.app.close()
+  })
+})
+
+describe('FR-122 / FR-126: envelope rules at the HTTP boundary', () => {
+  it('AC-131: an entity_type outside the supported set is held back', async () => {
+    const body = withEntityType(await fixtureText('plane-v2-delivery.json'), 'issue_comment')
+    const app = buildTestApp()
+    await post(app.app, body)
+    expect(app.requests).toHaveLength(0)
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'dropped(rule)',
+      reason: 'unsupported-shape',
+    })
+    await app.app.close()
+  })
+
+  it('AC-108 / AC-109: every unusable actor and ticket id is held back fail-closed', async () => {
+    const cases: [string, Record<string, unknown>][] = [
+      ['actor-unknown', { updated_by_id: null }],
+      ['actor-unknown', { updated_by_id: 42 }],
+      ['actor-unknown', { updated_by_id: '' }],
+      ['actor-unknown', { updated_by_id: '   ' }],
+      ['ticket-unknown', { id: null }],
+      ['ticket-unknown', { id: 42 }],
+      ['ticket-unknown', { id: '' }],
+      ['ticket-unknown', { id: '   ' }],
+    ]
+    for (const [reason, dataOverride] of cases) {
+      const app = buildTestApp()
+      const response = await post(
+        app.app,
+        withData(await fixtureText('plane-v2-delivery.json'), dataOverride),
+      )
+      expect(response.statusCode, reason).toBe(202)
+      expect(response.json(), reason).toEqual({ accepted: true })
+      expect(app.requests, reason).toHaveLength(0)
+      expect(app.logger.deliveries[0]?.reason, reason).toBe(reason)
+      await app.app.close()
+    }
+  })
+
+  it('FR-126: archived and deleted tickets are ordinary activity', async () => {
+    const body = withData(await fixtureText('plane-v2-delivery.json'), {
+      archived_at: '2026-12-01T00:00:00Z',
+      deleted_at: null,
+    })
+    const app = buildTestApp()
+    await post(app.app, body)
+    expect(app.requests).toHaveLength(1)
+    await app.app.close()
+  })
+})
+
+function withEntityType(body: string, entityType: string): string {
+  const payload = JSON.parse(body) as Record<string, unknown>
+  payload.entity_type = entityType
+  return JSON.stringify(payload)
+}
+
+function withData(body: string, override: Record<string, unknown>): string {
+  const payload = JSON.parse(body) as { data: Record<string, unknown> }
+  Object.assign(payload.data, override)
+  return JSON.stringify(payload)
+}

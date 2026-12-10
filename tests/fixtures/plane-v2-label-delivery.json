@@ -1,0 +1,19 @@
+{
+  "version": "v2",
+  "event_id": "4c1e0d9a-6b7f-4f0e-9a52-7d3b0c8e5a11",
+  "delivery_id": "9f2d6b1c-5a44-4b7e-9c3f-2a81e7d0b644",
+  "entity_id": "da2906b4-2183-48eb-b0d3-d445673f9940",
+  "entity_type": "issue_label",
+  "event": "workitem.updated",
+  "previous_attributes": { "label_ids": [] },
+  "data": {
+    "id": "709afc6a-4b8a-4b66-9c74-0c05a62ae19c",
+    "project_id": "36563f2b-b8d0-40dd-9511-ad776f387342",
+    "name": "Wire the webhook handler",
+    "label_ids": ["da2906b4-2183-48eb-b0d3-d445673f9940"],
+    "created_by_id": "5718884f-b306-4c73-9799-9b4732abdeb7",
+    "updated_by_id": "5718884f-b306-4c73-9799-9b4732abdeb7",
+    "archived_at": null,
+    "deleted_at": null
+  }
+}
