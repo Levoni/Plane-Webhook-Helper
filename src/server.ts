@@ -15,7 +15,18 @@ function main(): void {
   const { app, tracker } = buildApp({
     config,
     logger,
-    fetchImpl: (url, init) => globalThis.fetch(url, init),
+    // The forwarder reads only status, a flat header map, and text(). A native
+    // Response is not assignable to that shape (Headers has no index signature),
+    // so the headers are flattened here rather than dropped: the content-length
+    // guard in src/forwarder.ts reads them.
+    fetchImpl: async (url, init) => {
+      const response = await globalThis.fetch(url, init)
+      const headers: Record<string, string> = {}
+      response.headers.forEach((value, key) => {
+        headers[key] = value
+      })
+      return { status: response.status, headers, text: () => response.text() }
+    },
   })
 
   app
