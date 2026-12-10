@@ -30,6 +30,12 @@ services:
       FORWARD_TIMEOUT_MS: '5000'
       MAX_BODY_BYTES: '1048576'
       FAILURE_THRESHOLD: '3'
+      QUIET_WINDOW_MS: '60000'
+      DEDUP_TTL_MS: '86400000'
+      GUARD_MAX_ENTRIES: '10000'
+      # The OpenHands agent account: its own writes on a ticket it is working
+      # must not re-trigger it (FR-106). Empty value suppresses nothing.
+      SUPPRESSED_ACCOUNT_IDS: '1658d4fd-883a-48d0-9772-2130945bc2c2'
       LOG_LEVEL: 'info'
       LOG_BODIES: 'false'
     networks:

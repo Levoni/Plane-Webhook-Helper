@@ -55,7 +55,7 @@
 
 Per `AGENTS.md`: feature branch off the default branch, in a Git worktree.
 
-- [ ] **Step 1: Create the worktree**
+- [x] **Step 1: Create the worktree**
 
 ```bash
 cd /c/Users/levon/Documents/Repos/Plane-Webhook-Helper
@@ -67,14 +67,14 @@ npm ci
 
 Expected: `HEAD is now at 3c1aeb3 feat: add a Plane → OpenHands webhook handler (#1)` and a clean `npm ci` (no new dependencies are added by this plan).
 
-- [ ] **Step 2: Commit the spec and intent, which are currently untracked**
+- [x] **Step 2: Commit the spec and intent, which are currently untracked**
 
 ```bash
 git add Doc/12-9-2026_webhook-handler-deduplication
 git commit -m "docs: add deduplication spec, intent, and plan for AUTOAGENT-4" -m "Plane: AUTOAGENT-4"
 ```
 
-- [ ] **Step 3: Baseline the checks so later failures are yours**
+- [x] **Step 3: Baseline the checks so later failures are yours**
 
 ```bash
 npm run coverage
@@ -94,7 +94,7 @@ Serves FR-119, FR-106, FR-117, AC-117, Spec §16.
 - Modify: `tests/config.test.ts` (append a new `describe`)
 - Modify: `tests/helpers/testConfig.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `tests/config.test.ts`:
 
@@ -185,7 +185,7 @@ describe('AC-117: guard settings are validated at startup', () => {
 
 If `tests/config.test.ts` does not already import `describeConfig`, add it to the existing import from `../src/config.js`.
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 ```bash
 npx vitest run tests/config.test.ts
@@ -193,7 +193,7 @@ npx vitest run tests/config.test.ts
 
 Expected: FAIL with `quietWindowMs` undefined / `loadConfig` not throwing.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `src/config.ts`, add to `HandlerConfig` after `userAgent: string`:
 
@@ -293,7 +293,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): HandlerConfig {
 
 Add the four fields to the object returned by `describeConfig`, next to `userAgent`.
 
-- [ ] **Step 4: Give the test config the new fields**
+- [x] **Step 4: Give the test config the new fields**
 
 In `tests/helpers/testConfig.ts`, add the exports and fields:
 
@@ -311,7 +311,7 @@ export const TEST_HUMAN_ID = '5718884f-b306-4c73-9799-9b4732abdeb7'
     ...overrides,
 ```
 
-- [ ] **Step 5: Run to verify they pass**
+- [x] **Step 5: Run to verify they pass**
 
 ```bash
 npx vitest run tests/config.test.ts tests/qa-hardening.test.ts
@@ -319,7 +319,7 @@ npx vitest run tests/config.test.ts tests/qa-hardening.test.ts
 
 Expected: PASS (the shipped config tests in `qa-hardening.test.ts` use `toMatchObject`, so the new fields do not break them).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/config.ts tests/config.test.ts tests/helpers/testConfig.ts
@@ -337,7 +337,7 @@ Serves FR-107, FR-108, FR-109, FR-122, FR-124, AC-108, AC-109, AC-130 (the `crea
 - Create: `src/identity.ts`
 - Create: `tests/identity.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/identity.test.ts`:
 
@@ -457,7 +457,7 @@ describe('FR-109 / FR-124: ticket identity is data.id, never entity_id', () => {
 })
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 ```bash
 npx vitest run tests/identity.test.ts
@@ -465,7 +465,7 @@ npx vitest run tests/identity.test.ts
 
 Expected: FAIL — `Cannot find module '../src/identity.js'`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `src/identity.ts`:
 
@@ -541,7 +541,7 @@ function asObject(value: unknown): JsonObject | null {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 ```bash
 npx vitest run tests/identity.test.ts
@@ -549,7 +549,7 @@ npx vitest run tests/identity.test.ts
 
 Expected: PASS, 17 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/identity.ts tests/identity.test.ts
@@ -569,7 +569,7 @@ Serves FR-111, FR-114 (vocabulary), FR-101, FR-102(a), FR-106, FR-108, FR-109, F
 - Create: `tests/helpers/v2payload.ts`
 - Create: `tests/guard.test.ts`
 
-- [ ] **Step 1: Test helpers**
+- [x] **Step 1: Test helpers**
 
 Create `tests/helpers/clock.ts`:
 
@@ -653,7 +653,7 @@ export function v2(options: V2Options): Record<string, unknown> {
 
 A number for an id is modelled by casting in the test (`v2({ actor: 42 as never })`), which keeps the helper's types honest.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/guard.test.ts`:
 
@@ -816,7 +816,7 @@ describe('FR-124: label deliveries key on data.id, not entity_id', () => {
 })
 ```
 
-- [ ] **Step 3: Run to verify they fail**
+- [x] **Step 3: Run to verify they fail**
 
 ```bash
 npx vitest run tests/guard.test.ts
@@ -824,7 +824,7 @@ npx vitest run tests/guard.test.ts
 
 Expected: FAIL — `Cannot find module '../src/guard.js'`.
 
-- [ ] **Step 4: Implement `src/guard.ts`**
+- [x] **Step 4: Implement `src/guard.ts`**
 
 ```ts
 import type { HandlerConfig } from './config.js'
@@ -957,7 +957,7 @@ export class DeliveryGuard {
 }
 ```
 
-- [ ] **Step 5: Run to verify they pass**
+- [x] **Step 5: Run to verify they pass**
 
 ```bash
 npx vitest run tests/guard.test.ts
@@ -965,7 +965,7 @@ npx vitest run tests/guard.test.ts
 
 Expected: PASS (21 tests).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/guard.ts tests/guard.test.ts tests/helpers/clock.ts tests/helpers/v2payload.ts
@@ -983,7 +983,7 @@ Serves FR-103, FR-104, FR-105, FR-110, FR-125 (window side), AC-102, AC-103, AC-
 - Modify: `src/guard.ts`
 - Modify: `tests/guard.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `tests/guard.test.ts`:
 
@@ -1101,7 +1101,7 @@ describe('FR-105 / AC-126: a failed forward gives its state back', () => {
 })
 ```
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 ```bash
 npx vitest run tests/guard.test.ts
@@ -1109,7 +1109,7 @@ npx vitest run tests/guard.test.ts
 
 Expected: FAIL — the window cases return `forward` where `quiet-window` is expected, and `retract` is a no-op.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Add the window record next to `SeenEntry`:
 
@@ -1250,7 +1250,7 @@ function fail(reason: Exclude<HoldReason, 'quiet-window'>): Fail {
 }
 ```
 
-- [ ] **Step 4: Run to verify they pass**
+- [x] **Step 4: Run to verify they pass**
 
 ```bash
 npx vitest run tests/guard.test.ts
@@ -1258,7 +1258,7 @@ npx vitest run tests/guard.test.ts
 
 Expected: PASS (33 tests). `classify` complexity is 8, `hold` is 4 — under the ESLint limit of 10.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/guard.ts tests/guard.test.ts
@@ -1276,7 +1276,7 @@ Serves FR-117 (seen cap), FR-120, FR-116, AC-115, AC-116, Spec §15.
 - Modify: `src/guard.ts`
 - Modify: `tests/guard.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `tests/guard.test.ts`:
 
@@ -1355,7 +1355,7 @@ Add the import at the top of the file:
 import { captureLogger } from './helpers/captureLogger.js'
 ```
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 ```bash
 npx vitest run tests/guard.test.ts
@@ -1363,7 +1363,7 @@ npx vitest run tests/guard.test.ts
 
 Expected: FAIL — `DeliveryGuard` takes 2 arguments, `snapshot` and `debugEntry`-based cap assertions fail.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Add the logger to the constructor (third parameter, so the Task 3/4 call sites keep compiling until the tests are updated):
 
@@ -1460,7 +1460,7 @@ Enforce the cap after every seen write — both in the eligible branch and in `h
 
 Call it as the last statement of the eligible branch (after `this.windows.set(…)`) and as the last statement of `hold`'s state-writing block.
 
-- [ ] **Step 4: Run to verify they pass**
+- [x] **Step 4: Run to verify they pass**
 
 ```bash
 npx vitest run tests/guard.test.ts
@@ -1468,7 +1468,7 @@ npx vitest run tests/guard.test.ts
 
 Expected: PASS (39 tests).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/guard.ts tests/guard.test.ts
@@ -1486,7 +1486,7 @@ Serves FR-114, AC-111, Spec §15 ("Window context (pinned fields)"). Amends ship
 - Modify: `src/logging.ts` (`DeliveryRecord` at `:17-35`)
 - Modify: `tests/logging.test.ts` (append)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/logging.test.ts` (match the file's existing `createLogger` call style; the assertions below use a local collector):
 
@@ -1533,7 +1533,7 @@ describe('AC-111: the quiet-window line answers "why not?"', () => {
 
 Add `const TICKET_A = '709afc6a-4b8a-4b66-9c74-0c05a62ae19c'` at the top of the file, or import it from `./helpers/v2payload.js`.
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 ```bash
 npx vitest run tests/logging.test.ts
@@ -1541,7 +1541,7 @@ npx vitest run tests/logging.test.ts
 
 Expected: FAIL — TypeScript rejects `window_expires_at` on `DeliveryRecord`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `src/logging.ts`, add to `DeliveryRecord` after `upstream?: UpstreamSummary`:
 
@@ -1556,7 +1556,7 @@ In `src/logging.ts`, add to `DeliveryRecord` after `upstream?: UpstreamSummary`:
 
 `emit` spreads `...fields`, so no other change is needed. The fields stay absent (not `null`) on every other outcome, which keeps AC-018's 13-key assertion valid for forwarded lines.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 ```bash
 npx vitest run tests/logging.test.ts
@@ -1564,7 +1564,7 @@ npx vitest run tests/logging.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/logging.ts tests/logging.test.ts
@@ -1586,7 +1586,7 @@ This is the task that changes shipped behavior, so it carries the §17 test amen
 - Modify: `tests/helpers/buildTestApp.ts`
 - Modify: `tests/app-outcomes.test.ts`, `tests/app-ingress.test.ts`, `tests/qa-hardening.test.ts`, `tests/decision.test.ts` (delete)
 
-- [ ] **Step 1: Add the seam interface to `src/guard.ts`**
+- [x] **Step 1: Add the seam interface to `src/guard.ts`**
 
 ```ts
 import type { JsonObject } from './payload.js'
@@ -1602,7 +1602,7 @@ export interface Guard {
 export class DeliveryGuard implements Guard {
 ```
 
-- [ ] **Step 2: Write the failing app-level tests**
+- [x] **Step 2: Write the failing app-level tests**
 
 Create `tests/helpers/delivery.ts`:
 
@@ -1763,7 +1763,7 @@ export function fixtureText(name: string): Promise<string> {
 }
 ```
 
-- [ ] **Step 3: Run to verify they fail**
+- [x] **Step 3: Run to verify they fail**
 
 ```bash
 npx vitest run tests/app-guard.test.ts
@@ -1771,7 +1771,7 @@ npx vitest run tests/app-guard.test.ts
 
 Expected: FAIL — the second delivery is forwarded (`app.requests` length 2), because the guard is not wired in.
 
-- [ ] **Step 4: Wire the guard into `src/app.ts`**
+- [x] **Step 4: Wire the guard into `src/app.ts`**
 
 Replace the `decideFn` option in `AppDeps` (`src/app.ts:21`):
 
@@ -1878,7 +1878,7 @@ Delete the seam:
 git rm src/decision.ts tests/decision.test.ts
 ```
 
-- [ ] **Step 5: Update `tests/helpers/buildTestApp.ts`**
+- [x] **Step 5: Update `tests/helpers/buildTestApp.ts`**
 
 ```ts
 import { DeliveryGuard, type Guard } from '../../src/guard.js'
@@ -1911,7 +1911,7 @@ export function buildTestApp(
 
 Remove the `import type { Decision } from '../../src/decision.js'` line.
 
-- [ ] **Step 6: Amend the shipped tests §17 lists**
+- [x] **Step 6: Amend the shipped tests §17 lists**
 
 `tests/app-outcomes.test.ts`
 
@@ -2064,7 +2064,7 @@ const body = Buffer.from(
 
 7. `:116-140` (AC-018) pins 13 keys on the **forwarded** line and stays valid — the two new fields appear only on `quiet-window` lines. `:119` calls `deliver()`, which builds a fresh app per call, so no duplicate arises. Run the file and only touch it if it fails.
 
-- [ ] **Step 7: Run the whole suite**
+- [x] **Step 7: Run the whole suite**
 
 ```bash
 npm run coverage
@@ -2072,7 +2072,7 @@ npm run coverage
 
 Expected: PASS, coverage ≥ 85 on lines/functions/branches/statements. If a shipped test fails in a way not listed above, stop and decide whether it is a second confirmed break — do not weaken the assertion.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add -A
@@ -2089,7 +2089,7 @@ Serves FR-105, FR-120, FR-121, AC-115, AC-116, AC-120, AC-126.
 
 - Modify: `tests/app-guard.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `tests/app-guard.test.ts`:
 
@@ -2205,7 +2205,7 @@ import { timeoutError, unreachableError } from './helpers/fetchStub.js'
 
 (If `timeoutError` / `unreachableError` are not exported from `tests/helpers/fetchStub.ts`, build the errors inline: `new Error('The operation was aborted')` for the timeout case and `new Error('connect ECONNREFUSED 127.0.0.1:80')` for the unreachable case — the forwarder classifies by `error.name === 'AbortError'` / message, so copy the exact shape `tests/app-forward.test.ts` already uses.)
 
-- [ ] **Step 2: Run**
+- [x] **Step 2: Run**
 
 ```bash
 npx vitest run tests/app-guard.test.ts
@@ -2213,7 +2213,7 @@ npx vitest run tests/app-guard.test.ts
 
 Expected: the AC-126 tests fail before Task 7's `retract()` wiring is in place and pass after it; if Task 7 is already committed, these should pass on first run — that is acceptable for coverage-only tests, but confirm each one fails when you comment out the corresponding guard call in `src/app.ts` (one line at a time), then restore it.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add tests/app-guard.test.ts
@@ -2230,7 +2230,7 @@ Serves FR-103, FR-125, AC-103, AC-127, AC-129 — asserted through the real pipe
 
 - Modify: `tests/app-guard.test.ts`
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 Append to `tests/app-guard.test.ts`:
 
@@ -2274,7 +2274,7 @@ describe('AC-103 / AC-127 / AC-129: the injected clock', () => {
 })
 ```
 
-- [ ] **Step 2: Run**
+- [x] **Step 2: Run**
 
 ```bash
 npx vitest run tests/app-guard.test.ts
@@ -2282,7 +2282,7 @@ npx vitest run tests/app-guard.test.ts
 
 Expected: PASS. If the first test shows three forwards, the window is keyed on `entity_id` instead of `data.id` — check `extractIdentity` (`src/identity.ts`) before touching the app.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add tests/app-guard.test.ts
@@ -2300,7 +2300,7 @@ Serves FR-122, FR-124, FR-126, AC-108, AC-109, AC-122, AC-125, AC-131.
 - Create: `tests/fixtures/plane-v2-label-delivery.json`
 - Modify: `tests/app-guard.test.ts`
 
-- [ ] **Step 1: Create the label fixture**
+- [x] **Step 1: Create the label fixture**
 
 `tests/fixtures/plane-v2-label-delivery.json` — the shape the operator confirmed for a label change (Spec §17 V1). `entity_id` is the **label**, `data.id` is the **ticket**:
 
@@ -2328,7 +2328,7 @@ Serves FR-122, FR-124, FR-126, AC-108, AC-109, AC-122, AC-125, AC-131.
 
 Replace `event_id` / `delivery_id` with a captured value from the live instance if one is available before the PR; the ids only need to be unique UUIDs for the automated assertions.
 
-- [ ] **Step 2: Write the tests**
+- [x] **Step 2: Write the tests**
 
 Append to `tests/app-guard.test.ts`:
 
@@ -2416,7 +2416,7 @@ function withData(body: string, override: Record<string, unknown>): string {
 }
 ```
 
-- [ ] **Step 3: Run**
+- [x] **Step 3: Run**
 
 ```bash
 npx vitest run tests/app-guard.test.ts
@@ -2424,7 +2424,7 @@ npx vitest run tests/app-guard.test.ts
 
 Expected: PASS. The `work_item_id` assertion in the AC-125 test proves the log record still uses `entity_id` (shipped `deliveryIds()`) while the window uses `data.id` — if it reads the ticket id, `src/payload.ts:45` was changed and must be reverted (Spec §8).
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add tests/fixtures/plane-v2-label-delivery.json tests/app-guard.test.ts
@@ -2445,7 +2445,7 @@ AGENTS.md requires updating docs that reference changed behavior. The shipped sp
 - Modify: `Doc/plane-webhook-ingestion.md`
 - Modify: `Doc/12-9-2026_webhook-handler-deduplication/PLAN.md` (check off steps)
 
-- [ ] **Step 1: README**
+- [x] **Step 1: README**
 
 Add four rows to the environment table, matching the existing column style:
 
@@ -2460,7 +2460,7 @@ Update the `/healthz` row to say the body also carries the `guard` counters obje
 
 > The handler remembers, in process memory only, which `event_id`s it has already acted on and which tickets have an open quiet window. State is lost on restart, which is safe: OpenHands deduplicates by `event_id`. Run one replica — two replicas would each keep their own memory and could start two runs for one change.
 
-- [ ] **Step 2: Compose file**
+- [x] **Step 2: Compose file**
 
 Add to the env block, keeping the existing style (no secrets, plain strings):
 
@@ -2473,7 +2473,7 @@ SUPPRESSED_ACCOUNT_IDS: '1658d4fd-883a-48d0-9772-2130945bc2c2'
 
 Do not add a volume or tmpfs for guard state (FR-116): the container stays read-only with no volumes, which is what AC-118 re-checks.
 
-- [ ] **Step 3: Shipped spec carve-outs**
+- [x] **Step 3: Shipped spec carve-outs**
 
 In `Doc/12-8-2026_plane-openhands-webhook-handler/Spec.md`, add a dated amendment note (do not rewrite history) at each of:
 
@@ -2485,11 +2485,11 @@ In `Doc/12-8-2026_plane-openhands-webhook-handler/Spec.md`, add a dated amendmen
 - AC-016 — keep the read-only/no-volume posture; narrow its "proving FR-012" wording.
 - §3 Non-Goals and any `AUTOAGENT-1` reference — mark cancelled (N10).
 
-- [ ] **Step 4: Ingestion doc**
+- [x] **Step 4: Ingestion doc**
 
 In `Doc/plane-webhook-ingestion.md`, record: the live subscription is `version: "v2"`, `scopes: ["workitem.updated","workitem.created"]`, `rich_filters: {"assignee_id__in": "1658d4fd-883a-48d0-9772-2130945bc2c2"}`; the guard reads `data.id` for the ticket (not `entity_id`, which is the label id on `issue_label` deliveries) and `data.updated_by_id` for the actor (`data.created_by_id` only for `workitem.created`); Shape-B deliveries are held back as `unsupported-shape`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add README.md compose/plane-webhook-handler.yml Doc
@@ -2598,3 +2598,46 @@ git worktree remove ../Plane-Webhook-Helper--feat-webhook-dedup
 | AC-120                                                                 | 7 and 8                                                                |
 | AC-121                                                                 | 12 Steps 1-3 (automated half); manual half needs a live Plane instance |
 | AC-126, AC-128, AC-129                                                 | 4 and 8, 7, 9                                                          |
+
+---
+
+## Execution notes (deviations from the plan, 2026-12-09)
+
+Found while executing. Each is a plan bug, not a spec change — the spec behaviour
+is unchanged in every case.
+
+1. **`rangedInt` had to parse the number itself** (Task 1). Delegating to
+   `optionalInt` made `GUARD_MAX_ENTRIES: '0'` fail with *"must be a positive
+   integer"* instead of the range message the spec pins (AC-117). Fixed in
+   `src/config.ts` by parsing and range-checking in one place.
+2. **`SUPPORTED_EVENTS` / `SUPPORTED_ENTITY_TYPES` are now load-bearing** (Task 3).
+   The plan left them as unused exports; the shape check uses them instead of
+   duplicating the string literals.
+3. **`retract does not close a window another event owns`** (Task 4). The plan's
+   test re-used `event_id: 'e3'` for a second, different ticket, which the guard
+   correctly answers `duplicate-event`. Needs a fresh `event_id` (`'e4'`).
+4. **Cap and counter expectations under-counted the quiet window** (Task 5). With
+   one ticket and no clock movement, every delivery after the first is a
+   `quiet-window` hold, so the plan's expected `held` / `evictions` numbers were
+   wrong. Tests now advance the clock past `quietWindowMs` between events.
+   `TICKET_C` was added to `tests/helpers/v2payload.ts` for the eviction case.
+5. **`Guard` needs `snapshot`** (Task 7). `src/app.ts` reads `guard.snapshot()` for
+   the health body, so the seam interface carries it; test doubles use the new
+   `emptyGuardSnapshot()` helper.
+6. **`v2()` test helper hit `complexity: 12`** once `entity_type` was added
+   (AGENTS.md caps complexity at 10, and the limit was not raised). Refactored to
+   `resolve(value, fallback)` + `setIfPresent(target, key, value)`.
+7. **AC-126 expected `consecutive_forward_failures: 1`** (Task 8). Both posts reach
+   the upstream and both fail, so the counter is 2.
+8. **The HTTP-level cap test could never evict** (Task 8). One event_id writes one
+   seen entry, and a same-ticket re-delivery is caught by the quiet window, not the
+   seen store. Rewritten with `quietWindowMs: 0` and three distinct event ids.
+9. **AC-125 asserted the wrong `work_item_id`** (Task 10). That field comes from
+   `entity_id` (`src/payload.ts:52`), so the label delivery logs the label id. The
+   test now asserts both records, which proves the log field is entity-based while
+   the window keys on `data.id`.
+10. **Pre-existing build break in `src/server.ts:18`** (baseline `3c1aeb3`): the
+    `fetchImpl` adapter returns a native `Response`, which is not assignable to
+    `UpstreamResponse` (`Headers` vs `Record<string, string>`). `npm run check`
+    never runs `tsc`, so CI is green; the Dockerfile's `RUN npm run build` fails.
+    Fixed on this branch so the AC-118 container check can run.

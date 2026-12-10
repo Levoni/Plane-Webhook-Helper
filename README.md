@@ -18,11 +18,16 @@ delivery has been accepted.
 | Method | Path       | Behaviour                                                                                                                                                 |
 | ------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST` | `/plane`   | `202` accepted (even when the forward to OpenHands fails), `401` bad signature, `400` unparseable body, `413` over the size cap, `415` wrong content type |
-| `GET`  | `/healthz` | always `200` with `{"status":"ok"\|"degraded","consecutive_forward_failures":n,"last_upstream_status":s}`                                                 |
+| `GET`  | `/healthz` | always `200` with `{"status":"ok"\|"degraded","consecutive_forward_failures":n,"last_upstream_status":s,"guard":{...}}`                                                  |
 
 `degraded` appears after `FAILURE_THRESHOLD` consecutive forward failures. It
 never makes the container unhealthy — a restart would reset the counter and hide
 the misconfiguration it is meant to reveal.
+
+The `guard` object counts what the dedup guard did since the process started:
+`forwarded` (forwards that succeeded), `held` (one count per hold reason), and
+`evictions` (seen entries dropped by `GUARD_MAX_ENTRIES`). Counters are
+observability only — they never change `status`.
 
 ## Configuration
 
@@ -40,8 +45,22 @@ Set these in the environment (see `.env.example` and `compose/.env.example`):
 | `FORWARD_TIMEOUT_MS`       | `5000`     | bounded timeout for the forward (max 30000)                                 |
 | `MAX_BODY_BYTES`           | `1048576`  | request body cap, enforced before authentication (max 5242880)              |
 | `FAILURE_THRESHOLD`        | `3`        | consecutive forward failures before `degraded`                              |
+| `QUIET_WINDOW_MS`          | `60000`    | per-ticket window that holds back follow-on activity (max 3600000)          |
+| `DEDUP_TTL_MS`             | `86400000` | how long an event identity is remembered (max 604800000)                    |
+| `GUARD_MAX_ENTRIES`        | `10000`    | cap on remembered event identities, oldest evicted first (max 100000)       |
+| `SUPPRESSED_ACCOUNT_IDS`   | agent id   | comma-separated account ids whose activity is held back                     |
 | `LOG_LEVEL`                | `info`     | `info` or `debug`                                                           |
 | `LOG_BODIES`               | `false`    | opt-in payload logging for local debugging                                  |
+
+`SUPPRESSED_ACCOUNT_IDS` defaults to the OpenHands agent account
+(`1658d4fd-883a-48d0-9772-2130945bc2c2`), so the agent's own writes on a ticket
+it is working never re-trigger it. Set it to empty to suppress nothing.
+
+### One replica only
+
+The guard keeps its state in process memory, so run exactly one replica
+(`deploy.replicas: 1`, no horizontal scaling). A second replica would keep a
+second window and forward the same ticket twice (FR-116).
 
 The two secrets are independent: Plane's source secret in OpenHands is rotated
 at cutover so a single value is not shared.
