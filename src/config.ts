@@ -14,6 +14,10 @@ export interface HandlerConfig {
   logLevel: LogLevel
   logBodies: boolean
   userAgent: string
+  quietWindowMs: number
+  dedupTtlMs: number
+  guardMaxEntries: number
+  suppressedAccountIds: string[]
 }
 
 export interface SafeConfig {
@@ -28,6 +32,10 @@ export interface SafeConfig {
   logLevel: LogLevel
   logBodies: boolean
   userAgent: string
+  quietWindowMs: number
+  dedupTtlMs: number
+  guardMaxEntries: number
+  suppressedAccountIds: string[]
   secrets: { planeWebhookSecret: boolean; openHandsWebhookSecret: boolean }
 }
 
@@ -76,6 +84,51 @@ function boundedInt(
   return value
 }
 
+/**
+ * FR-119 / Spec §16: the bounds are part of correctness. A quiet window longer
+ * than 10 minutes can outlast a run and silence a ticket; a dedup window shorter
+ * than the quiet window would let a redelivery re-open a window that is still
+ * open.
+ */
+function rangedInt(
+  env: NodeJS.ProcessEnv,
+  name: string,
+  fallback: number,
+  minimum: number,
+  maximum: number,
+): number {
+  const value = Number(env[name] ?? String(fallback))
+  if (!Number.isInteger(value) || value < minimum || value > maximum) {
+    throw new ConfigError(`Invalid setting: ${name} must be between ${minimum} and ${maximum}`)
+  }
+  return value
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * FR-106: the suppressed set is a list of Plane user ids. An unset value uses the
+ * default (the automation account); an explicitly empty value means no
+ * suppression, which is a supported operator choice, not a mistake.
+ */
+function accountIds(env: NodeJS.ProcessEnv, name: string, fallback: string): string[] {
+  const raw = env[name] ?? fallback
+  const ids = [
+    ...new Set(
+      raw
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    ),
+  ]
+  for (const id of ids) {
+    if (!UUID.test(id)) {
+      throw new ConfigError(`Invalid setting: ${name} must be a comma-separated list of UUIDs`)
+    }
+  }
+  return ids
+}
+
 function path(env: NodeJS.ProcessEnv, name: string, fallback: string): string {
   const value = env[name] ?? fallback
   if (!value.startsWith('/')) {
@@ -115,8 +168,10 @@ function logLevel(env: NodeJS.ProcessEnv): LogLevel {
   return raw
 }
 
+export const DEFAULT_SUPPRESSED_ACCOUNT_IDS = '1658d4fd-883a-48d0-9772-2130945bc2c2'
+
 export function loadConfig(env: NodeJS.ProcessEnv): HandlerConfig {
-  return {
+  const config: HandlerConfig = {
     port: positiveInt(required(env, 'PORT'), 'PORT'),
     host: env.HOST ?? '0.0.0.0',
     webhookPath: path(env, 'WEBHOOK_PATH', '/plane'),
@@ -130,7 +185,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): HandlerConfig {
     logLevel: logLevel(env),
     logBodies: boolean(env, 'LOG_BODIES', false),
     userAgent: env.USER_AGENT ?? 'plane-webhook-handler',
+    quietWindowMs: rangedInt(env, 'QUIET_WINDOW_MS', 60_000, 1_000, 600_000),
+    dedupTtlMs: rangedInt(env, 'DEDUP_TTL_MS', 86_400_000, 60_000, 604_800_000),
+    guardMaxEntries: rangedInt(env, 'GUARD_MAX_ENTRIES', 10_000, 1, 100_000),
+    suppressedAccountIds: accountIds(env, 'SUPPRESSED_ACCOUNT_IDS', DEFAULT_SUPPRESSED_ACCOUNT_IDS),
   }
+  if (config.dedupTtlMs < config.quietWindowMs) {
+    throw new ConfigError('Invalid setting: DEDUP_TTL_MS must be at least QUIET_WINDOW_MS')
+  }
+  return config
 }
 
 export function describeConfig(config: HandlerConfig): SafeConfig {
@@ -146,6 +209,10 @@ export function describeConfig(config: HandlerConfig): SafeConfig {
     logLevel: config.logLevel,
     logBodies: config.logBodies,
     userAgent: config.userAgent,
+    quietWindowMs: config.quietWindowMs,
+    dedupTtlMs: config.dedupTtlMs,
+    guardMaxEntries: config.guardMaxEntries,
+    suppressedAccountIds: config.suppressedAccountIds,
     secrets: {
       planeWebhookSecret: config.planeSecret !== '',
       openHandsWebhookSecret: config.openHandsSecret !== '',

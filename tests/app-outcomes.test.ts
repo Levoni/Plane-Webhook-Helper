@@ -2,12 +2,40 @@ import { readFile } from 'node:fs/promises'
 
 import { describe, expect, it } from 'vitest'
 
+import type { Guard } from '../src/guard.js'
 import { signBody } from '../src/signature.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
+import { withEventId } from './helpers/delivery.js'
+import { emptyGuardSnapshot } from './helpers/guardSnapshot.js'
 import { TEST_PLANE_SECRET, testConfig } from './helpers/testConfig.js'
 
 async function fixture(name: string): Promise<Buffer> {
   return readFile(new URL(`./fixtures/${name}`, import.meta.url))
+}
+
+/**
+ * FR-120 / Spec §15: the health body gained the nested `guard` object. Counters are
+ * asserted as numbers, not values, because they are cumulative since process start.
+ */
+function healthBody(status: 'ok' | 'degraded', failures: number, lastStatus: number | null) {
+  return {
+    status,
+    consecutive_forward_failures: failures,
+    last_upstream_status: lastStatus,
+    guard: {
+      forwarded: expect.any(Number),
+      held: {
+        'unsupported-shape': expect.any(Number),
+        'event-id-unusable': expect.any(Number),
+        'actor-unknown': expect.any(Number),
+        'ticket-unknown': expect.any(Number),
+        'actor-suppressed': expect.any(Number),
+        'duplicate-event': expect.any(Number),
+        'quiet-window': expect.any(Number),
+      },
+      evictions: expect.any(Number),
+    },
+  }
 }
 
 const JSON_HEADERS = { 'content-type': 'application/json' }
@@ -139,43 +167,39 @@ describe('AC-009: the health endpoint degrades', () => {
     await postDelivery(app, body)
     let health = await app.app.inject({ method: 'GET', url: '/healthz' })
     expect(health.statusCode).toBe(200)
-    expect(health.json()).toEqual({
-      status: 'ok',
-      consecutive_forward_failures: 1,
-      last_upstream_status: 500,
-    })
+    expect(health.json()).toEqual(healthBody('ok', 1, 500))
 
-    await postDelivery(app, body)
+    // The guard would hold the redelivery as duplicate-event and it would never
+    // reach the upstream, so the second failure needs its own event_id.
+    await postDelivery(app, Buffer.from(withEventId(body.toString('utf8'), 'second-event'), 'utf8'))
     health = await app.app.inject({ method: 'GET', url: '/healthz' })
     expect(health.statusCode).toBe(200)
-    expect(health.json()).toEqual({
-      status: 'degraded',
-      consecutive_forward_failures: 2,
-      last_upstream_status: 500,
-    })
+    expect(health.json()).toEqual(healthBody('degraded', 2, 500))
 
     const okApp = buildTestApp({ config: { failureThreshold: 2 }, upstream: { status: 200 } })
     await postDelivery(okApp, body)
     const recovered = await okApp.app.inject({ method: 'GET', url: '/healthz' })
-    expect(recovered.json()).toEqual({
-      status: 'ok',
-      consecutive_forward_failures: 0,
-      last_upstream_status: 200,
-    })
+    expect(recovered.json()).toEqual(healthBody('ok', 0, 200))
     await app.app.close()
     await okApp.app.close()
   })
 })
 
-describe('AC-013: a payload with no usable event_id is flagged, not blocked', () => {
-  it('warns, forwards, and records the upstream 400 for the Shape B fixture', async () => {
+describe('AC-123: a payload with no usable event_id is held back', () => {
+  it('holds the Shape B fixture as unsupported-shape and forwards nothing', async () => {
     const body = await fixture('plane-shape-b.json')
     const app = buildTestApp({
       upstream: { status: 400, body: '{"detail":"Invalid body delivery ID"}' },
     })
     const response = await postDelivery(app, body)
     expect(response.statusCode).toBe(202)
-    expect(app.requests).toHaveLength(1)
+    expect(app.requests).toHaveLength(0)
+    expect(app.logger.deliveries[0]).toMatchObject({
+      outcome: 'dropped(rule)',
+      reason: 'unsupported-shape',
+    })
+    expect(app.tracker.snapshot().consecutive_forward_failures).toBe(0)
+    // The shipped payload-warning line is unchanged: it is a warn line, not a delivery line.
     expect(app.logger.lines.filter((line) => line.message === 'payload-warning')).toEqual([
       {
         level: 'warn',
@@ -184,47 +208,67 @@ describe('AC-013: a payload with no usable event_id is flagged, not blocked', ()
         plane_delivery_id: 'delivery-1',
       },
     ])
-    expect(app.logger.deliveries[0]).toMatchObject({
-      outcome: 'dropped(upstream-status)',
-      upstream_status: 400,
-      warnings: ['event_id-missing'],
-    })
-    expect(app.tracker.snapshot().consecutive_forward_failures).toBe(1)
     await app.app.close()
   })
 
-  it('flags empty, non-string, and over-long event_id values', async () => {
+  it('holds empty, non-string, and over-long event_id values as event-id-unusable', async () => {
     const cases: [string, string][] = [
-      ['event_id-empty', '{"event":"workitem.updated","event_id":""}'],
-      ['event_id-not-a-string', '{"event":"workitem.updated","event_id":42}'],
-      ['event_id-too-long', `{"event":"workitem.updated","event_id":"${'x'.repeat(256)}"}`],
+      [
+        'event_id-empty',
+        '{"event":"workitem.updated","entity_type":"issue","event_id":"","data":{"id":"i1","updated_by_id":"u1"}}',
+      ],
+      [
+        'event_id-not-a-string',
+        '{"event":"workitem.updated","entity_type":"issue","event_id":42,"data":{"id":"i1","updated_by_id":"u1"}}',
+      ],
+      [
+        'event_id-too-long',
+        `{"event":"workitem.updated","entity_type":"issue","event_id":"${'x'.repeat(256)}","data":{"id":"i1","updated_by_id":"u1"}}`,
+      ],
     ]
     for (const [reason, json] of cases) {
-      const app = buildTestApp({ upstream: { status: 400 } })
-      const body = Buffer.from(json, 'utf8')
-      const response = await postDelivery(app, body)
+      const app = buildTestApp()
+      const response = await postDelivery(app, Buffer.from(json, 'utf8'))
       expect(response.statusCode).toBe(202)
-      expect(app.logger.deliveries[0]?.warnings).toEqual([reason])
+      expect(app.logger.deliveries[0]).toMatchObject({
+        outcome: 'dropped(rule)',
+        reason: 'event-id-unusable',
+      })
+      expect(app.requests).toHaveLength(0)
+      // The shipped payload-warning line is unchanged: it is a warn line, not a delivery line.
+      expect(
+        app.logger.lines.filter((line) => line.message === 'payload-warning')[0],
+      ).toMatchObject({ reason })
       await app.app.close()
     }
   })
 })
 
-describe('FR-014: the decision seam', () => {
-  it('a denying rule drops the delivery, acks Plane, and forwards nothing', async () => {
+describe('FR-118: the guard seam', () => {
+  it('a holding guard drops the delivery, acks Plane, and forwards nothing', async () => {
     const body = await fixture('plane-v2-delivery.json')
-    const app = buildTestApp({ decideFn: () => ({ allow: false, reason: 'label-mismatch' }) })
+    const stub: Guard = {
+      evaluate: () => ({
+        outcome: 'hold',
+        reason: 'actor-suppressed',
+        commit: () => {},
+        retract: () => {},
+      }),
+      snapshot: emptyGuardSnapshot,
+    }
+    const app = buildTestApp({ guard: stub })
     const response = await postDelivery(app, body)
     expect(response.statusCode).toBe(202)
+    expect(response.json()).toEqual({ accepted: true })
     expect(app.requests).toHaveLength(0)
     expect(app.logger.deliveries[0]).toMatchObject({
       outcome: 'dropped(rule)',
-      reason: 'label-mismatch',
+      reason: 'actor-suppressed',
     })
     await app.app.close()
   })
 
-  it('the default rule allows every delivery through', async () => {
+  it('the default guard forwards an eligible delivery', async () => {
     const body = await fixture('plane-v2-delivery.json')
     const app = buildTestApp()
     await postDelivery(app, body)
@@ -242,11 +286,7 @@ describe('AC-012: a restart loses nothing but the counter', () => {
 
     const second = buildTestApp()
     const health = await second.app.inject({ method: 'GET', url: '/healthz' })
-    expect(health.json()).toEqual({
-      status: 'ok',
-      consecutive_forward_failures: 0,
-      last_upstream_status: null,
-    })
+    expect(health.json()).toEqual(healthBody('ok', 0, null))
     await second.app.close()
   })
 })

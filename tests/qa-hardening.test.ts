@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { loadConfig } from '../src/config.js'
 import { signBody } from '../src/signature.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
+import { emptyGuardSnapshot } from './helpers/guardSnapshot.js'
 import { TEST_PLANE_SECRET, testConfig } from './helpers/testConfig.js'
 
 async function fixture(): Promise<Buffer> {
@@ -101,11 +102,14 @@ describe('content type variants Plane actually sends', () => {
 })
 
 describe('an internal fault never reaches Plane as 5xx', () => {
-  it('answers 202 and counts a failure when the decision seam throws', async () => {
+  it('answers 202 and counts a failure when the guard seam throws', async () => {
     const body = await fixture()
     const app = buildTestApp({
-      decideFn: () => {
-        throw new Error('rule exploded')
+      guard: {
+        evaluate: () => {
+          throw new Error('guard exploded')
+        },
+        snapshot: emptyGuardSnapshot,
       },
     })
     const response = await post(app, body, signBody(body, TEST_PLANE_SECRET))

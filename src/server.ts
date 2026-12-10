@@ -1,5 +1,6 @@
 import { buildApp } from './app.js'
 import { describeConfig, loadConfig } from './config.js'
+import { createFetchAdapter } from './fetch-adapter.js'
 import { createLogger } from './logging.js'
 
 function main(): void {
@@ -15,7 +16,7 @@ function main(): void {
   const { app, tracker } = buildApp({
     config,
     logger,
-    fetchImpl: (url, init) => globalThis.fetch(url, init),
+    fetchImpl: createFetchAdapter(),
   })
 
   app

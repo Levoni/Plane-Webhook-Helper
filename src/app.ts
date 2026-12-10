@@ -6,9 +6,9 @@ import Fastify, {
 } from 'fastify'
 
 import type { HandlerConfig } from './config.js'
-import { decide, type Decision } from './decision.js'
 import { FailureTracker } from './failure-tracker.js'
 import { forwardPayload, type FetchLike, type ForwardResult } from './forwarder.js'
+import { DeliveryGuard, type Guard } from './guard.js'
 import type { Logger, UpstreamSummary } from './logging.js'
 import { deliveryIds, eventIdProblem, parsePayload } from './payload.js'
 import { verifyPlaneSignature } from './signature.js'
@@ -18,13 +18,14 @@ export interface AppDeps {
   logger: Logger
   fetchImpl: FetchLike
   tracker?: FailureTracker
-  decideFn?: (payload: Record<string, unknown>) => Decision
+  guard?: Guard
   now?: () => Date
 }
 
 export interface AppHandles {
   app: FastifyInstance
   tracker: FailureTracker
+  guard: Guard
 }
 
 interface DeliveryBase {
@@ -39,8 +40,10 @@ interface DeliveryBase {
 
 export function buildApp(deps: AppDeps): AppHandles {
   const tracker = deps.tracker ?? new FailureTracker(deps.config.failureThreshold)
-  const decideFn = deps.decideFn ?? decide
   const now = deps.now ?? (() => new Date())
+  // One clock for the whole pipeline: the guard's window arithmetic and the log
+  // timestamps must agree.
+  const guard = deps.guard ?? new DeliveryGuard(deps.config, now, deps.logger)
   // Requests that passed signature verification. Anything that goes wrong after
   // that point is Plane's problem to answer with 2xx, never a 5xx (Spec §7).
   const authenticated = new WeakSet<FastifyRequest>()
@@ -63,7 +66,7 @@ export function buildApp(deps: AppDeps): AppHandles {
   })
 
   app.get(deps.config.healthPath, async (_request, reply) => {
-    return reply.code(200).send(tracker.snapshot())
+    return reply.code(200).send({ ...tracker.snapshot(), guard: guard.snapshot() })
   })
 
   app.route({
@@ -74,7 +77,7 @@ export function buildApp(deps: AppDeps): AppHandles {
   })
 
   app.post(deps.config.webhookPath, async (request, reply) =>
-    handleDelivery(deps, tracker, decideFn, now, authenticated, request, reply),
+    handleDelivery(deps, tracker, guard, now, authenticated, request, reply),
   )
 
   app.setNotFoundHandler(async (request, reply) =>
@@ -116,13 +119,13 @@ export function buildApp(deps: AppDeps): AppHandles {
     return reply.code(202).send({ accepted: false })
   })
 
-  return { app, tracker }
+  return { app, tracker, guard }
 }
 
 async function handleDelivery(
   deps: AppDeps,
   tracker: FailureTracker,
-  decideFn: (payload: Record<string, unknown>) => Decision,
+  guard: Guard,
   now: () => Date,
   authenticated: WeakSet<FastifyRequest>,
   request: FastifyRequest,
@@ -147,13 +150,13 @@ async function handleDelivery(
   if (!parsed.ok) {
     return rejectBody(deps, base, reply, startedAt, 400, parsed.reason)
   }
-  return acceptAndForward(deps, tracker, decideFn, now, base, parsed.payload, reply, startedAt)
+  return acceptAndForward(deps, tracker, guard, now, base, parsed.payload, reply, startedAt)
 }
 
 async function acceptAndForward(
   deps: AppDeps,
   tracker: FailureTracker,
-  decideFn: (payload: Record<string, unknown>) => Decision,
+  guard: Guard,
   now: () => Date,
   base: DeliveryBase,
   payload: Record<string, unknown>,
@@ -163,12 +166,17 @@ async function acceptAndForward(
   const record = { ...base, ...deliveryIds(payload) }
   const warnings = payloadWarnings(deps, record, payload)
 
-  const decision = decideFn(payload)
-  if (!decision.allow) {
+  const decision = guard.evaluate(payload)
+  if (decision.outcome === 'hold') {
+    // FR-113: a held-back delivery is answered exactly as the shipped handler
+    // answers a rule denial. FR-114: a guard denial always carries a reason, so the
+    // shipped `rule-denied` fallback is gone.
     deps.logger.delivery({
       ...record,
       outcome: 'dropped(rule)',
-      reason: decision.reason ?? 'rule-denied',
+      reason: decision.reason,
+      window_expires_at: decision.windowExpiresAt?.toISOString(),
+      trigger_event_id: decision.triggerEventId,
       warnings,
       duration_ms: elapsed(now, startedAt),
       body: payload,
@@ -177,8 +185,15 @@ async function acceptAndForward(
   }
 
   const result = await forwardPayload(payload, deps.config, deps.fetchImpl)
-  if (result.outcome === 'forwarded') tracker.recordSuccess(result.status)
-  else tracker.recordFailure(result.status)
+  if (result.outcome === 'forwarded') {
+    tracker.recordSuccess(result.status)
+    decision.commit()
+  } else {
+    // FR-105: a failed forward must not consume the ticket window or burn Plane's
+    // retry budget — give both back so the redelivery can succeed.
+    tracker.recordFailure(result.status)
+    decision.retract()
+  }
 
   deps.logger.delivery({
     ...record,

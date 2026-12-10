@@ -1,6 +1,6 @@
 import type { HandlerConfig } from '../../src/config.js'
 import { buildApp, type AppHandles } from '../../src/app.js'
-import type { Decision } from '../../src/decision.js'
+import type { Guard } from '../../src/guard.js'
 import { captureLogger, type Captured } from './captureLogger.js'
 import { stubFetch, type CapturedRequest, type StubOptions } from './fetchStub.js'
 import { testConfig } from './testConfig.js'
@@ -15,7 +15,8 @@ export function buildTestApp(
   options: {
     upstream?: StubOptions
     config?: Partial<HandlerConfig>
-    decideFn?: (payload: Record<string, unknown>) => Decision
+    guard?: Guard
+    now?: () => Date
     logLevel?: 'info' | 'debug'
     logBodies?: boolean
   } = {},
@@ -27,7 +28,8 @@ export function buildTestApp(
     config,
     logger: logger.logger,
     fetchImpl,
-    ...(options.decideFn ? { decideFn: options.decideFn } : {}),
+    ...(options.guard ? { guard: options.guard } : {}),
+    ...(options.now ? { now: options.now } : {}),
   })
   return { ...handles, logger, requests, config }
 }
