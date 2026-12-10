@@ -342,3 +342,51 @@ describe('FR-120 / AC-116: guard counters', () => {
     expect(guard.snapshot().held['actor-suppressed']).toBe(2)
   })
 })
+
+describe('QA: memory bounds and eviction order', () => {
+  const TICKET_D = '2b9d4e73-05af-4c1d-9f84-6d1c0e7b5a92'
+
+  it('FR-117 / Spec §13: expired windows are reclaimed by unrelated traffic', () => {
+    const { guard, clock } = harness()
+    for (const [event_id, ticket] of [
+      ['w1', TICKET_A],
+      ['w2', TICKET_B],
+      ['w3', TICKET_C],
+    ] as const) {
+      expect(guard.evaluate(v2({ event_id, ticket })).outcome).toBe('forward')
+    }
+    expect(guard.debugWindows()).toHaveLength(3)
+    clock.advance(testConfig().quietWindowMs + 1)
+    // A delivery on a fourth ticket reclaims the three expired windows. Without the
+    // sweep the map converges on one entry per ticket ever touched.
+    guard.evaluate(v2({ event_id: 'w4', ticket: TICKET_D }))
+    expect(guard.debugWindows()).toEqual([TICKET_D])
+  })
+
+  it('FR-117: the sweep never closes a window that is still open', () => {
+    const { guard, clock } = harness()
+    guard.evaluate(v2({ event_id: 'w1', ticket: TICKET_A }))
+    clock.advance(testConfig().quietWindowMs - 1)
+    guard.evaluate(v2({ event_id: 'w2', ticket: TICKET_B }))
+    expect(guard.debugWindows().sort()).toEqual([TICKET_A, TICKET_B].sort())
+    expect(guard.evaluate(v2({ event_id: 'w3', ticket: TICKET_A }))).toMatchObject({
+      reason: 'quiet-window',
+    })
+  })
+
+  it('AC-115: eviction follows first_seen_at even when insertion order disagrees', () => {
+    const { guard, clock } = harness({ guardMaxEntries: 3 })
+    guard.evaluate(v2({ event_id: 'e1', ticket: TICKET_C }))
+    clock.advance(1_000)
+    guard.evaluate(v2({ event_id: 'e2', ticket: TICKET_C }))
+    clock.advance(1_000)
+    guard.evaluate(v2({ event_id: 'e3', ticket: TICKET_C }))
+    // A backward clock step (AC-129) makes the entry inserted last the oldest by
+    // first_seen_at, so insertion order and age order now disagree.
+    clock.set(clock.nowMs() - 5_000)
+    guard.evaluate(v2({ event_id: 'e4', ticket: TICKET_C }))
+    expect(guard.debugEntry('e4')).toBeUndefined()
+    expect(guard.debugEntry('e1')).toBeDefined()
+    expect(guard.snapshot().evictions).toBe(1)
+  })
+})

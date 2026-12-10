@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { DeliveryGuard, emptyGuardSnapshot } from '../src/guard.js'
+import { DeliveryGuard } from '../src/guard.js'
+import { emptyGuardSnapshot } from './helpers/guardSnapshot.js'
 import { fakeClock } from './helpers/clock.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
 import { post, withActor, withEventId } from './helpers/delivery.js'
@@ -22,6 +23,10 @@ describe('AC-112 / AC-101: the guard sits between parse and forward', () => {
       outcome: 'dropped(rule)',
       reason: 'duplicate-event',
     })
+    // AC-111: the window fields are absent on a hold that has no window, not null.
+    // `toMatchObject` cannot assert absence, and `JSON.stringify` keeps `null`.
+    expect(app.logger.deliveries[1]).not.toHaveProperty('window_expires_at')
+    expect(app.logger.deliveries[1]).not.toHaveProperty('trigger_event_id')
     await app.app.close()
   })
 
@@ -63,6 +68,39 @@ describe('AC-112 / AC-101: the guard sits between parse and forward', () => {
     expect(app.logger.deliveries.filter((line) => line.reason === 'duplicate-event')).toHaveLength(
       0,
     )
+    await app.app.close()
+  })
+
+  it('AC-128: a body over the cap answered 413 writes no guard state', async () => {
+    const body = await fixtureText('plane-v2-delivery.json')
+    // The cap is set to the fixture length so the same body is acceptable once the
+    // extra byte is dropped: only the 413 path may have been taken.
+    const app = buildTestApp({ config: { maxBodyBytes: Buffer.byteLength(body, 'utf8') } })
+    const oversized = await post(
+      app.app,
+      Buffer.concat([Buffer.from(body, 'utf8'), Buffer.from(' ', 'utf8')]),
+    )
+    expect(oversized.statusCode).toBe(413)
+    const health = await app.app.inject({ method: 'GET', url: '/healthz' })
+    expect(health.json()).toMatchObject({
+      status: 'ok',
+      guard: {
+        forwarded: 0,
+        held: {
+          'unsupported-shape': 0,
+          'event-id-unusable': 0,
+          'actor-unknown': 0,
+          'ticket-unknown': 0,
+          'actor-suppressed': 0,
+          'duplicate-event': 0,
+          'quiet-window': 0,
+        },
+        evictions: 0,
+      },
+    })
+    // The same event_id delivered within the cap is forwarded, not held.
+    await post(app.app, body)
+    expect(app.requests).toHaveLength(1)
     await app.app.close()
   })
 
@@ -123,6 +161,27 @@ describe('AC-126 / FR-105: a failed forward gives its state back', () => {
     await post(app.app, withEventId(body, 'retry-of-a-different-event'))
     const quiet = app.logger.deliveries.filter((line) => line.reason === 'quiet-window')
     expect(quiet).toHaveLength(0)
+    await app.app.close()
+  })
+
+  it('QA HIGH-2 (accepted risk): a hold during a forward that then fails is not replayed', async () => {
+    const body = await fixtureText('plane-v2-delivery.json')
+    const app = buildTestApp({ upstream: { status: 500, delayMs: 30 } })
+    const inFlight = post(app.app, body)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const followOn = await post(app.app, withEventId(body, 'follow-on-edit'))
+    await inFlight
+    expect(followOn.statusCode).toBe(202)
+    expect(app.requests).toHaveLength(1)
+    // The in-flight forward logs last (it resolves after the hold), so find the
+    // hold by reason rather than by position.
+    expect(app.logger.deliveries).toContainEqual(
+      expect.objectContaining({ outcome: 'dropped(rule)', reason: 'quiet-window' }),
+    )
+    // The failed forward gives the window back, so the loss is bounded to the
+    // deliveries that arrived while it was in flight: the next edit goes through.
+    await post(app.app, withEventId(body, 'next-edit'))
+    expect(app.requests).toHaveLength(2)
     await app.app.close()
   })
 })

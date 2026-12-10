@@ -74,18 +74,6 @@ export interface GuardSnapshot {
   evictions: number
 }
 
-/** For test doubles of the `Guard` seam: the health body shape never changes (Spec §15). */
-export function emptyGuardSnapshot(): GuardSnapshot {
-  return {
-    forwarded: 0,
-    held: Object.fromEntries(HOLD_REASONS.map((reason) => [reason, 0])) as Record<
-      HoldReason,
-      number
-    >,
-    evictions: 0,
-  }
-}
-
 function fail(reason: Exclude<HoldReason, 'quiet-window'>): Fail {
   return { ok: false, reason }
 }
@@ -137,6 +125,7 @@ export class DeliveryGuard implements Guard {
   evaluate(payload: JsonObject): GuardDecision {
     const identity = extractIdentity(payload)
     const nowMs = this.now().getTime()
+    this.sweepWindows(nowMs)
     const verdict = this.classify(identity, nowMs)
     if (!verdict.ok) return this.hold(verdict, identity, nowMs)
     const { eventId, ticketId } = verdict
@@ -170,27 +159,42 @@ export class DeliveryGuard implements Guard {
   }
 
   /**
-   * FR-117: the seen map is capped, evicting the oldest `first_seen_at` first. Map
-   * insertion order is `first_seen_at` order because an existing key is never
-   * rewritten (a duplicate writes nothing), so the first key is the oldest entry.
-   * Windows are not capped: an unexpired window is never evicted.
+   * FR-117 / AC-115: the seen map is capped, evicting the oldest `first_seen_at`
+   * first. Insertion order is *not* that order — an entry deleted as expired is
+   * re-inserted at the tail with its original stamp — so the victims are picked by
+   * sorting. The cap is at most 100000 and eviction is rare, so the sort is cheap
+   * next to the I/O the delivery is already doing. Windows are not capped here:
+   * `sweepWindows` reclaims those.
    */
   private enforceCap(): void {
     const excess = this.seen.size - this.config.guardMaxEntries
     if (excess <= 0) return
-    let evicted = 0
-    for (const eventId of this.seen.keys()) {
-      if (evicted >= excess) break
-      this.seen.delete(eventId)
-      evicted += 1
-    }
-    this.evictions += evicted
+    const victims = [...this.seen.entries()]
+      .sort((a, b) => a[1].firstSeenAtMs - b[1].firstSeenAtMs)
+      .slice(0, excess)
+    for (const [eventId] of victims) this.seen.delete(eventId)
+    this.evictions += victims.length
     // Spec §15: losing an entry means a redelivery can be forwarded again, so the
     // eviction is worth a line even though the delivery being served is unaffected.
     this.logger.warn('guard-eviction', {
-      evicted_count: evicted,
+      evicted_count: victims.length,
       cap: this.config.guardMaxEntries,
     })
+  }
+
+  /**
+   * FR-117 / Spec §13: memory stays bounded between deliveries. A window is only
+   * useful while it is open, so an expired one — or a future-dated one after a
+   * backward clock step (FR-125) — is reclaimed on every evaluation instead of
+   * waiting for that ticket's next delivery. Without this the map converges on one
+   * entry per ticket ever touched, which Spec §13 does not allow.
+   */
+  private sweepWindows(nowMs: number): void {
+    for (const [ticketId, opened] of this.windows) {
+      if (opened.openedAtMs > nowMs || opened.expiresAtMs <= nowMs) {
+        this.windows.delete(ticketId)
+      }
+    }
   }
 
   /**
@@ -207,7 +211,7 @@ export class DeliveryGuard implements Guard {
     if (this.suppressed.has(identity.actorId)) return fail('actor-suppressed')
     if (this.isDuplicate(identity.eventId, nowMs)) return fail('duplicate-event')
     const ticketId = identity.ticketId
-    const opened = this.windowFor(ticketId, nowMs)
+    const opened = this.windowFor(ticketId)
     if (opened !== null) {
       return {
         ok: false,
@@ -219,16 +223,13 @@ export class DeliveryGuard implements Guard {
     return { ok: true, eventId: identity.eventId, ticketId, isCreate: identity.isCreate }
   }
 
-  private windowFor(ticketId: string, nowMs: number): TicketWindow | null {
-    const opened = this.windows.get(ticketId)
-    if (opened === undefined) return null
-    // FR-117: windows are checked on every delivery, so an expired one is dropped
-    // without a sweep. FR-125: a future-dated window (backward clock step) is closed.
-    if (opened.openedAtMs > nowMs || opened.expiresAtMs <= nowMs) {
-      this.windows.delete(ticketId)
-      return null
-    }
-    return opened
+  /**
+   * The open window for a ticket, if any. `sweepWindows` runs first on every
+   * evaluation, so anything still in the map is open: expired windows and the
+   * future-dated ones a backward clock step produces (FR-125) are already gone.
+   */
+  private windowFor(ticketId: string): TicketWindow | null {
+    return this.windows.get(ticketId) ?? null
   }
 
   private isDuplicate(eventId: string, nowMs: number): boolean {
@@ -273,5 +274,10 @@ export class DeliveryGuard implements Guard {
   /** Counters and debugging only (Spec §8). Never read by `evaluate`. */
   debugEntry(eventId: string): SeenEntry | undefined {
     return this.seen.get(eventId)
+  }
+
+  /** Counters and debugging only (Spec §8): the tickets holding an open window. */
+  debugWindows(): string[] {
+    return [...this.windows.keys()]
   }
 }

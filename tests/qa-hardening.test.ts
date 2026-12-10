@@ -3,10 +3,10 @@ import { request as httpRequest } from 'node:http'
 
 import { describe, expect, it } from 'vitest'
 
-import { emptyGuardSnapshot } from '../src/guard.js'
 import { loadConfig } from '../src/config.js'
 import { signBody } from '../src/signature.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
+import { emptyGuardSnapshot } from './helpers/guardSnapshot.js'
 import { TEST_PLANE_SECRET, testConfig } from './helpers/testConfig.js'
 
 async function fixture(): Promise<Buffer> {

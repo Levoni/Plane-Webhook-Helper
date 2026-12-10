@@ -2,10 +2,11 @@ import { readFile } from 'node:fs/promises'
 
 import { describe, expect, it } from 'vitest'
 
-import { emptyGuardSnapshot, type Guard } from '../src/guard.js'
+import type { Guard } from '../src/guard.js'
 import { signBody } from '../src/signature.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
 import { withEventId } from './helpers/delivery.js'
+import { emptyGuardSnapshot } from './helpers/guardSnapshot.js'
 import { TEST_PLANE_SECRET, testConfig } from './helpers/testConfig.js'
 
 async function fixture(name: string): Promise<Buffer> {
