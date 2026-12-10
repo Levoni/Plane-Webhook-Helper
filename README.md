@@ -18,7 +18,7 @@ delivery has been accepted.
 | Method | Path       | Behaviour                                                                                                                                                 |
 | ------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST` | `/plane`   | `202` accepted (even when the forward to OpenHands fails), `401` bad signature, `400` unparseable body, `413` over the size cap, `415` wrong content type |
-| `GET`  | `/healthz` | always `200` with `{"status":"ok"\|"degraded","consecutive_forward_failures":n,"last_upstream_status":s,"guard":{...}}`                                                  |
+| `GET`  | `/healthz` | always `200` with `{"status":"ok"\|"degraded","consecutive_forward_failures":n,"last_upstream_status":s,"guard":{...}}`                                   |
 
 `degraded` appears after `FAILURE_THRESHOLD` consecutive forward failures. It
 never makes the container unhealthy — a restart would reset the counter and hide

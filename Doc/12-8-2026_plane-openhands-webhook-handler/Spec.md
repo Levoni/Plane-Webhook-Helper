@@ -48,10 +48,10 @@ work can be added, with no change to how OpenHands ingests events.
 - **Deduplication** by Plane `event_id`, quiet-period debounce, per-ticket
   concurrency prevention, ignoring events caused by the developer's own agent
   accounts — `AUTOAGENT-1` / `AUTOAGENT-4`.
-  *(Amended 2026-12-09: no longer a non-goal. `AUTOAGENT-4` delivered all four —
+  _(Amended 2026-12-09: no longer a non-goal. `AUTOAGENT-4` delivered all four —
   duplicate suppression, quiet window, single-replica requirement, and agent
   suppression. `AUTOAGENT-1` is cancelled. See
-  `Doc/12-9-2026_webhook-handler-deduplication/Spec.md`.)*
+  `Doc/12-9-2026_webhook-handler-deduplication/Spec.md`.)_
 - **Persistence, queueing, or retry** of events that could not be forwarded.
   At-most-once semantics are accepted.
 - Any UI, dashboard, admin screen, or event browser. Logs plus a health endpoint
@@ -113,9 +113,9 @@ redelivery inserts nothing, OpenHands answers
 `{"received": true, "matched": 0, "runs_created": []}`, and the handler's log
 shows `matched = 0` for it. Handler-side dedup (`AUTOAGENT-1` / `AUTOAGENT-4`) is
 therefore about local work, not about this duplicate-run risk.
-*(Amended 2026-12-09: the handler now also suppresses the redelivery itself —
+_(Amended 2026-12-09: the handler now also suppresses the redelivery itself —
 `duplicate-event` — and holds follow-on activity on a ticket inside a quiet
-window, so the retried delivery never reaches OpenHands.)*
+window, so the retried delivery never reaches OpenHands.)_
 
 **J6 — Diagnosis.** Operator reads container logs and finds the delivery by its
 Plane delivery id or work item id.
@@ -279,10 +279,10 @@ handler must never claim more than "accepted by OpenHands".
      delivery, consecutive-failure counter for the health endpoint.
 - **Storage / caching / background work:** none. No queues, no timers that outlive
   a request.
-  *(Amended 2026-12-09: the guard keeps two in-memory maps — seen event ids and
+  _(Amended 2026-12-09: the guard keeps two in-memory maps — seen event ids and
   open per-ticket windows — bounded by `GUARD_MAX_ENTRIES` and cleared by
   expiry. Still no persistence, no queue, and no timer that outlives a request:
-  expiry is evaluated on the next delivery. FR-012 still holds.)*
+  expiry is evaluated on the next delivery. FR-012 still holds.)_
 - **AuthN/AuthZ:** no user authentication; the HMAC check is the only gate. The
   service publishes no host port under the assumed topology.
 - **Configuration/deployment:** environment-driven config; restart policy
@@ -355,10 +355,10 @@ No conflict with `AGENTS.md`. No framework is implied by `intent.md` beyond "lig
   the consecutive-failure counter, so running more than one replica is possible
   later without redesign (each replica would keep its own counter). No scaling work
   is in scope.
-  *(Amended 2026-12-09: this is no longer true. The guard's seen-event and
+  _(Amended 2026-12-09: this is no longer true. The guard's seen-event and
   quiet-window state is per-process, so exactly one replica may run — FR-116 /
   AC-114. A second replica keeps a second window and forwards the same ticket
-  twice.)*
+  twice.)_
 - **Footprint:** small — tens of MB of memory and negligible CPU at this volume
   (assumption, not a measured requirement).
 - **Idle and slow clients:** the HTTP layer must not leave sockets open
@@ -390,12 +390,12 @@ re-delivers an event itself.
 — no state beyond the in-memory failure counter. **Partial failure:** the only
 partial state is "verified but not forwarded", which is terminal and logged.
 
-*(Amended 2026-12-09: the "Payload with an unusable `event_id`" row is superseded
+_(Amended 2026-12-09: the "Payload with an unusable `event_id`" row is superseded
 — such a delivery is now held back as `event-id-unusable` and never forwarded, so
 it is no longer counted as a forward failure (AC-123). A restart also clears the
 guard's seen-event and quiet-window state, which is accepted: Plane's redelivery
 carries the same `event_id` and OpenHands still enforces its unique
-`(org_id, source, provider_event_id)` (§14, AC-113).)*
+`(org_id, source, provider_event_id)` (§14, AC-113).)_
 
 ## 15. Observability
 
@@ -418,21 +418,21 @@ carries the same `event_id` and OpenHands still enforces its unique
   a deployment concern, not a requirement here.
 - **No body logging by default**; opt-in debug logging for troubleshooting.
 
-*(Amended 2026-12-09: the health body gained a nested `guard` object —
+_(Amended 2026-12-09: the health body gained a nested `guard` object —
 `forwarded`, `held` per reason, `evictions` — and the delivery line gained two
 optional fields, `window_expires_at` and `trigger_event_id`, on
 `quiet-window` records. One new warn line, `guard-eviction`, is emitted when the
 seen-event cap evicts entries. Counters are observability only and never change
-`status`. See `Doc/12-9-2026_webhook-handler-deduplication/Spec.md` §15.)*
+`status`. See `Doc/12-9-2026_webhook-handler-deduplication/Spec.md` §15.)_
 
 ## 16. Configuration and Environment
 
 Settings required (exact names are an implementation detail):
 
-*(Amended 2026-12-09: four more settings were added — `QUIET_WINDOW_MS` (60000),
+_(Amended 2026-12-09: four more settings were added — `QUIET_WINDOW_MS` (60000),
 `DEDUP_TTL_MS` (86400000), `GUARD_MAX_ENTRIES` (10000), and
 `SUPPRESSED_ACCOUNT_IDS` (default: the OpenHands agent account). README is the
-canonical table.)*
+canonical table.)_
 
 | Setting                       | Meaning                                                | Default                 |
 | ----------------------------- | ------------------------------------------------------ | ----------------------- |
@@ -533,8 +533,8 @@ updated to match, and the developer confirmed each as an intended change):
   `payload-warning` warn line is still emitted unchanged.
 - **AC-016** — unchanged and still enforced: the container keeps its read-only
   root filesystem and no volumes. Its "proving FR-012" wording is narrowed: the
-  guard holds bounded in-memory state, so the read-only posture proves *no
-  persistence*, not *no state*.
+  guard holds bounded in-memory state, so the read-only posture proves _no
+  persistence_, not _no state_.
 - **AC-019** — the injected fault is now a throwing **guard** rather than a
   throwing decision rule; the observable behaviour (`202`, `dropped(internal)`,
   failure counter incremented) is unchanged (AC-120).

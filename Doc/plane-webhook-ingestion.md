@@ -258,11 +258,11 @@ Recorded 2026-12-09 from the Plane instance (`plane_default` stack). This is the
 subscription whose deliveries the handler receives — the handler never changes it
 (AGENTS.md: Plane's subscription settings are carried over as-is).
 
-| Setting        | Value                                                                       |
-| -------------- | --------------------------------------------------------------------------- |
-| `version`      | `"v2"` — so every live delivery is a Shape-A envelope                       |
-| `scopes`       | `["workitem.updated", "workitem.created"]`                                  |
-| `rich_filters` | `{"assignee_id__in": "1658d4fd-883a-48d0-9772-2130945bc2c2"}`               |
+| Setting        | Value                                                         |
+| -------------- | ------------------------------------------------------------- |
+| `version`      | `"v2"` — so every live delivery is a Shape-A envelope         |
+| `scopes`       | `["workitem.updated", "workitem.created"]`                    |
+| `rich_filters` | `{"assignee_id__in": "1658d4fd-883a-48d0-9772-2130945bc2c2"}` |
 
 `1658d4fd-883a-48d0-9772-2130945bc2c2` is the OpenHands agent account, so the
 only deliveries Plane sends are ones on tickets assigned to that agent. That is
@@ -270,12 +270,12 @@ also why `SUPPRESSED_ACCOUNT_IDS` defaults to it (§5 of the dedup spec).
 
 **Fields the guard reads** (`src/identity.ts`):
 
-| Identity   | Field                                                        | Why                                                                                                    |
-| ---------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Ticket     | `data.id`                                                    | **Not** `entity_id`: on an `issue_label` delivery `entity_id` is the **label** id, so keying on it would let one ticket be forwarded twice (FR-109 / AC-125) |
-| Actor      | `data.updated_by_id`                                         | For `workitem.created` only, `data.created_by_id` is used when `updated_by_id` is absent (FR-107)        |
-| Event      | `event_id` at the top level                                  | Trimmed, non-empty, ≤ 255 chars; anything else is `event-id-unusable` (FR-123)                           |
-| Envelope   | `event` ∈ the two scopes, `entity_type` ∈ `issue`, `issue_label`, `data` an object | Anything else is `unsupported-shape` (FR-122)                             |
+| Identity | Field                                                                              | Why                                                                                                                                                          |
+| -------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ticket   | `data.id`                                                                          | **Not** `entity_id`: on an `issue_label` delivery `entity_id` is the **label** id, so keying on it would let one ticket be forwarded twice (FR-109 / AC-125) |
+| Actor    | `data.updated_by_id`                                                               | For `workitem.created` only, `data.created_by_id` is used when `updated_by_id` is absent (FR-107)                                                            |
+| Event    | `event_id` at the top level                                                        | Trimmed, non-empty, ≤ 255 chars; anything else is `event-id-unusable` (FR-123)                                                                               |
+| Envelope | `event` ∈ the two scopes, `entity_type` ∈ `issue`, `issue_label`, `data` an object | Anything else is `unsupported-shape` (FR-122)                                                                                                                |
 
 The log's `work_item_id` field still comes from `entity_id` (`src/payload.ts`), so
 on a label delivery it names the label. That is a display field only — guard

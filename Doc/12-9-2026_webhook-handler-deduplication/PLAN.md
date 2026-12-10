@@ -2607,8 +2607,8 @@ Found while executing. Each is a plan bug, not a spec change — the spec behavi
 is unchanged in every case.
 
 1. **`rangedInt` had to parse the number itself** (Task 1). Delegating to
-   `optionalInt` made `GUARD_MAX_ENTRIES: '0'` fail with *"must be a positive
-   integer"* instead of the range message the spec pins (AC-117). Fixed in
+   `optionalInt` made `GUARD_MAX_ENTRIES: '0'` fail with _"must be a positive
+   integer"_ instead of the range message the spec pins (AC-117). Fixed in
    `src/config.ts` by parsing and range-checking in one place.
 2. **`SUPPORTED_EVENTS` / `SUPPORTED_ENTITY_TYPES` are now load-bearing** (Task 3).
    The plan left them as unused exports; the shape check uses them instead of
