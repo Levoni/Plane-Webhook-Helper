@@ -32,6 +32,9 @@ export interface AdminDeps {
  */
 export function registerAdmin(app: FastifyInstance, deps: AdminDeps): void {
   const base = deps.config.adminPath
+  // A route added here must also be added to ADMIN_ROUTE_SUFFIXES in
+  // `src/admin/paths.js`, or a lane could be created on that path and silently
+  // shadow it (Fastify prefers the static route over the lane wildcard).
   app.get(base, async (req, reply) => listScreen(deps, reply, null))
   app.get(`${base}/new`, async (req, reply) => formScreen(deps, reply, null))
   app.get(`${base}/lane`, async (req, reply) => editScreen(deps, req, reply))

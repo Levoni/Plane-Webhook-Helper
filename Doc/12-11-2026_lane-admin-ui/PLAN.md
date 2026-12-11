@@ -5326,6 +5326,65 @@ git commit -m "feat: mount a lane store volume and configure the admin screen an
 > 5. **Step 5 verified as far as this machine allows**: `docker compose -f compose/plane-webhook-handler.yml config` prints `compose ok` (with dummy interpolation values). The `up` + `GET /healthz` check is a deployment-host action and was not run here.
 > 6. **README documents `lanes[].status` as `ok | needs-attention | unverified`** (`src/lane-status.ts:12`), which is what the code emits — not `verified`/`drift`.
 
+> **Done.** Independent QA review (qa-review skill) run against `git diff origin/main...HEAD`
+> before the PR. 8 findings: 1 high, 3 medium, 4 low. 4 resolved, 4 accepted with rationale.
+>
+> **Resolved**
+>
+> 1. **HIGH — a lane could be created on an admin subpath and silently never forward.**
+>    `src/admin/draft.ts` and `LaneStore.reservedPaths` reserved only `HEALTH_PATH` and
+>    `ADMIN_PATH` exactly, so a lane at `/admin/lanes` or `/admin/delete` was accepted,
+>    stored, and listed as configured — but Fastify prefers a static route over the
+>    `app.post('/*')` lane wildcard, so Plane's POST was answered by the admin surface
+>    with `415` and zero forwards. Fixed with `src/admin/paths.ts`
+>    (`ADMIN_ROUTE_SUFFIXES`, `adminRoutePaths`, `reservedLanePaths`) as the single source
+>    of truth for both the save-time refusal and the store-read refusal, plus
+>    `tests/reserved-paths.test.ts` (9 tests, including one that pins the constant against
+>    the real registrations so the three cannot drift).
+> 2. **MEDIUM — the lane store was written with the default file mode (0644)** while it
+>    holds both signing secrets in plaintext (D17). `nodeStoreIo.writeFile` now passes
+>    `{ mode: 0o600 }`; because the temp file is what gets renamed, the store ends up
+>    owner-read/write. Asserted in `tests/reserved-paths.test.ts` (skipped on Windows,
+>    where POSIX mode bits are unreliable; CI runs it on Linux).
+> 3. **MEDIUM — AC-212's "…or in the health body" clause had no direct test.** Pages and
+>    log lines were covered; the health body was not. Added an assertion that `/healthz`
+>    names the lane and its destination host and contains neither signing secret.
+> 4. **MEDIUM — AC-221 was covered only structurally** (`tests/lane-registry.test.ts`
+>    checks guard object identity across an edit), not by the outcome the AC states.
+>    Added an end-to-end test: forward, rename through `registry.apply`, replay the same
+>    `event_id`, and the retry is held as `duplicate-event` with exactly one forward.
+>
+> **Accepted with rationale**
+>
+> 5. **LOW — the admin surface has no authentication.** Decision D16, recorded in Spec §12
+>    and README: it is reachable only from containers on the shared Docker network and is
+>    never published to a host port; network reach is the trust boundary.
+> 6. **LOW — form tokens never expire.** They are single-use, capped at 50 (oldest evicted),
+>    128-bit random, and live in process memory, so a restart invalidates every open tab.
+>    Expiry would only inconvenience the operator; the CSRF threat is a cross-site POST that
+>    cannot read the page to obtain a token at all.
+> 7. **LOW — every admin page open and every save triggers a catalog refresh**, so a slow
+>    Plane delays the screen by up to `CATALOG_TIMEOUT_MS` (5s default), and a POST without
+>    a valid token still costs one Plane read. Bounded by that timeout, and the on-open
+>    refresh is what makes the pickers current (FR-214). A failed refresh never marks a lane
+>    needs-attention (AC-219).
+> 8. **LOW — no lock around the store write.** Probed: `saveLane` has no `await` between
+>    reading the lane set and writing the document, so two tabs cannot lose each other's
+>    lane (both lanes survive a simultaneous pair of saves), and the deployment is pinned to
+>    one replica. A cross-process lock is not needed at this scale.
+>
+> Also probed and found sound: markup and quotes in a lane name are escaped in every screen
+> (no stored XSS), the 80-character name cap and the 16-character secret minimum are enforced
+> with a message naming the field, a refused save leaks neither the typed secret nor any lane,
+> a replayed form token is refused with 403 and no change to the store, deleting an
+> already-deleted lane is a told-about no-op, no Plane API call happens on the delivery path,
+> an in-flight delivery keeps the definition it was accepted with, and signature verification
+> uses `timingSafeEqual`.
+>
+> Gates after the fixes: 36 files / 523 tests, tsc clean, eslint clean, Prettier clean,
+> coverage 96.63 lines / 92.34 branches / 99 functions / 97.79 statements, `npm audit
+--audit-level=high` 0 vulnerabilities.
+
 ## Task 16: End-to-end lifecycle, full gates, QA review, PR
 
 **Files:**

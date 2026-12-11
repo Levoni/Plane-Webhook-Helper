@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 import type { HandlerConfig } from './config.js'
 import { ConfigError } from './config.js'
 import { type Lane, laneToJson, parseLanes } from './lanes.js'
+import { reservedLanePaths } from './admin/paths.js'
 
 /** §8: the document carries a version so a future format change can refuse rather than misread. */
 export const STORE_VERSION = 1
@@ -21,7 +22,10 @@ export interface StoreIo {
 export const nodeStoreIo: StoreIo = {
   exists: existsSync,
   readFile: (path) => readFileSync(path, 'utf8'),
-  writeFile: (path, data) => writeFileSync(path, data),
+  // The document holds signing secrets in plaintext (D17), so the file is written
+  // owner-read/write only. The temp file is what gets renamed, so its mode is the
+  // mode the store ends up with.
+  writeFile: (path, data) => writeFileSync(path, data, { mode: 0o600 }),
   rename: renameSync,
   mkdir: (path) => mkdirSync(path, { recursive: true }),
   now: () => new Date(),
@@ -130,9 +134,9 @@ export class LaneStore {
     return lanes.map((lane) => ({ ...lane, starveAfter: this.config.starveAfter }))
   }
 
-  /** FR-210: a lane may not take the health path or the admin path. */
+  /** FR-210: a lane may not take the health path or any path the admin surface answers on. */
   private reservedPaths(): string[] {
-    return [this.config.healthPath, this.config.adminPath]
+    return reservedLanePaths(this.config.healthPath, this.config.adminPath)
   }
 }
 

@@ -1,5 +1,6 @@
 import type { HandlerConfig } from '../config.js'
 import { ConfigError } from '../config.js'
+import { reservedLanePaths } from './paths.js'
 import type { Lane, LaneRule, RuleType } from '../lanes.js'
 import { laneToJson, newLaneId, parseLanes } from '../lanes.js'
 
@@ -99,7 +100,7 @@ export function validateDraft(candidate: Lane, others: Lane[], config: HandlerCo
   // validates here is exactly what a restart would read back from disk.
   const document = JSON.stringify({ lanes: [...others, candidate].map(laneToJson) })
   try {
-    const parsed = parseLanes(document, [config.healthPath, config.adminPath])
+    const parsed = parseLanes(document, reservedLanePaths(config.healthPath, config.adminPath))
     const saved = parsed[parsed.length - 1]
     if (saved === undefined) return { ok: false, message: 'lane record was dropped by validation' }
     return { ok: true, lane: { ...saved, starveAfter: config.starveAfter } }
