@@ -2487,7 +2487,7 @@ gh pr create --fill
 | low — `rules_unsatisfied` is empty on a field-absent drop                                                                                                                                            | Spec FR-112 reworded (`c6dffff`): the two arrays together name every failed rule, and FR-119 requires the distinction.                                                                                                                                                                                                                                |
 | low — Spec §14/FR-101 wording                                                                                                                                                                        | Corrected in `c6dffff`.                                                                                                                                                                                                                                                                                                                               |
 
-**Pass 2** (against the committed tree, HEAD `c6dffff`): pending — see the counts below once it lands.
+**Pass 2** (dispatched against HEAD `c6dffff`; the only commits after it are docs and formatting): running — counts land below when it finishes. The branch is pushed; the PR itself is waiting on the `gh` CLI, which is not installed on this machine.
 
 Gate at HEAD: `npx vitest run` 22 files / 303 tests green; `npx tsc --noEmit` clean; `npx eslint .` clean; `npx prettier --check .` clean; coverage 96.27 statements / 93.31 branches / 97.24 functions / 96.68 lines, all ≥ 85%.
 
