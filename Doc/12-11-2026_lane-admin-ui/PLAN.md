@@ -1787,16 +1787,24 @@ git commit -m "feat: read the Plane label, state, and member catalog with bounde
 
 ---
 
-## Task 6: Lane status and drift
+## Task 6: Lane status and drift — **DONE**
 
 FR-217, FR-219, FR-220, AC-208, AC-209, AC-219, AC-220. Spec §7.1 names the three statuses and warns that `needs-attention` must not be confused with the existing `stale` verdict in `src/lane-state.ts:11` — different name, different health key.
+
+> **Done.** Deviations and plan bugs:
+>
+> - **The plan's tests could never accumulate a count.** `laneWith(...)` builds a NEW lane on every call, and since Task 3 every lane carries a fresh `randomUUID()` id — while the miss counter is keyed by `laneId|kind|id`. So each refresh in the plan's loops evaluated a *different* lane and the count restarted. Fixed by hoisting one lane per test (`const lane = laneWith(LABEL_ID)`) and adding a `refreshes(tracker, lanes, snapshot, times)` helper. Four of the plan's tests failed for this reason.
+> - `laneWith()` with no ids produced `[{ type: 'label', ids: [] }]` — a rule with zero ids, not "no conditions" — so the "nothing to verify" test returned `unverified`. It now returns `[]` rules when called with no ids.
+> - The plan's "reports each rule separately" expectation was self-contradictory: it put `OTHER_ID` in the actor index and then expected it to be reported as *pending* under actor. Rewritten so the catalog knows `LABEL_ID` as a label only, and both rules report `OTHER_ID` — each under its own kind.
+> - Added `prune()` (not in the plan): an id the operator removed from a lane's rules stops counting, so re-adding it starts clean instead of inheriting a stale count that tips the lane over on the next refresh.
+> - 13 tests, not the plan's 10.
 
 **Files:**
 
 - Create: `src/lane-status.ts`
 - Create: `tests/lane-status.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/lane-status.test.ts`:
 
@@ -1925,7 +1933,7 @@ describe('DriftTracker (FR-217, AC-220)', () => {
 })
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 ```bash
 npx vitest run tests/lane-status.test.ts
@@ -1933,7 +1941,7 @@ npx vitest run tests/lane-status.test.ts
 
 Expected: `Cannot find module '../src/lane-status.js'`.
 
-- [ ] **Step 3: Write the module**
+- [x] **Step 3: Write the module**
 
 Create `src/lane-status.ts`:
 
@@ -2032,7 +2040,7 @@ export class DriftTracker {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 ```bash
 npx vitest run tests/lane-status.test.ts
@@ -2040,7 +2048,7 @@ npx vitest run tests/lane-status.test.ts
 
 Expected: `Tests 10 passed`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 npm run format && npm run lint
