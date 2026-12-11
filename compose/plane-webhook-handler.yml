@@ -22,11 +22,12 @@ services:
     environment:
       PORT: '8080'
       HOST: '0.0.0.0'
-      WEBHOOK_PATH: '/plane'
       HEALTH_PATH: '/healthz'
-      OPENHANDS_URL: ${OPENHANDS_URL:?set OPENHANDS_URL in compose/.env}
-      PLANE_WEBHOOK_SECRET: ${PLANE_WEBHOOK_SECRET:?set PLANE_WEBHOOK_SECRET in compose/.env}
-      OPENHANDS_WEBHOOK_SECRET: ${OPENHANDS_WEBHOOK_SECRET:?set OPENHANDS_WEBHOOK_SECRET in compose/.env}
+      # The configuration surface (FR-201). No authentication by decision (D16):
+      # reachable from containers on plane_default, never published to a host port.
+      ADMIN_PATH: '/admin'
+      # The lane store (FR-202). A named volume, backed up with the deployment.
+      LANE_STORE_PATH: '/data/lanes.json'
       FORWARD_TIMEOUT_MS: '5000'
       MAX_BODY_BYTES: '1048576'
       FAILURE_THRESHOLD: '3'
@@ -38,10 +39,27 @@ services:
       SUPPRESSED_ACCOUNT_IDS: '1658d4fd-883a-48d0-9772-2130945bc2c2'
       LOG_LEVEL: 'info'
       LOG_BODIES: 'false'
+      # Plane read access: the condition pickers and drift detection (FR-213,
+      # FR-217). A READ-ONLY key — this service never writes to Plane.
+      PLANE_API_URL: ${PLANE_API_URL:?set PLANE_API_URL in compose/.env}
+      PLANE_API_TOKEN: ${PLANE_API_TOKEN:?set PLANE_API_TOKEN in compose/.env}
+      PLANE_WORKSPACE_SLUG: ${PLANE_WORKSPACE_SLUG:?set PLANE_WORKSPACE_SLUG in compose/.env}
+      PLANE_PROJECT_IDS: ${PLANE_PROJECT_IDS:?set PLANE_PROJECT_IDS in compose/.env}
+      CATALOG_REFRESH_MS: '300000'
+      CATALOG_TIMEOUT_MS: '5000'
+      # Deployment-wide, never per lane and never a form field (FR-234).
+      STARVE_AFTER_DELIVERIES: '20'
+    volumes:
+      # The lane store. Losing this volume means losing every lane, so it is
+      # backed up with the rest of the deployment.
+      - lane-store:/data
     networks:
       - plane
     # Deliberately no `ports:` — the handler must not be reachable from outside
     # the host (Spec §12). Plane and OpenHands reach it by container DNS.
+
+volumes:
+  lane-store:
 
 networks:
   plane:

@@ -5317,6 +5317,15 @@ git commit -m "feat: mount a lane store volume and configure the admin screen an
 
 ---
 
+> **Done.** Deviations:
+>
+> 1. **Step 4's document set does not exist in this repository.** There is no `Doc/00-overview.md` … `Doc/06-risks-and-limitations.md`; documentation lives in dated folders (`Doc/12-8-2026_…/Spec.md`, `Doc/12-9-2026_…`, `Doc/12-10-2026_…`) plus `README.md`. What was updated: `README.md` (endpoints table, configuration table, a rewritten Lanes section covering the admin screen and the store, a new Security section, the quick start, and the documentation list with the AUTOAGENT-5 spec and plan), and the two `.env.example` files. The product behaviour the step asked for is recorded in `Spec.md` and this plan.
+> 2. **Dockerfile gained `RUN mkdir -p /data && chown node:node /data`** (not in the plan). With `read_only: true` the directory cannot be created at runtime, and a named volume inherits the ownership of the image directory it mounts over.
+> 3. **compose also removed `WEBHOOK_PATH`, `OPENHANDS_URL`, `PLANE_WEBHOOK_SECRET`, and `OPENHANDS_WEBHOOK_SECRET`** — `src/config.ts` no longer reads any of them. `HEALTH_PATH` and `FAILURE_THRESHOLD` stay.
+> 4. **`compose/.env.example` was rewritten**, not just trimmed: it previously held the three per-pairing secrets, which are now per lane inside the store, so what remains is the read-only Plane credentials plus an explanation of where the lane secrets live.
+> 5. **Step 5 verified as far as this machine allows**: `docker compose -f compose/plane-webhook-handler.yml config` prints `compose ok` (with dummy interpolation values). The `up` + `GET /healthz` check is a deployment-host action and was not run here.
+> 6. **README documents `lanes[].status` as `ok | needs-attention | unverified`** (`src/lane-status.ts:12`), which is what the code emits — not `verified`/`drift`.
+
 ## Task 16: End-to-end lifecycle, full gates, QA review, PR
 
 **Files:**

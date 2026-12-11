@@ -14,6 +14,10 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
+# The lane store lives on a volume mounted here (FR-202). Creating the directory
+# in the image is what gives the volume its ownership: the root filesystem is
+# read-only at runtime, so this cannot happen at start.
+RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
