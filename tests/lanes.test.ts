@@ -80,8 +80,93 @@ describe('parseLanes', () => {
       },
       'lane "gundle" — rules: at most one rule per type',
     ],
+    [
+      { path: '/plane/:name' },
+      'lane "gundle" — path: must be "/"-separated segments of letters, digits and -._~ — Fastify reads ":", "*" and "{}" as route syntax',
+    ],
+    [
+      { path: '/plane/*' },
+      'lane "gundle" — path: must be "/"-separated segments of letters, digits and -._~ — Fastify reads ":", "*" and "{}" as route syntax',
+    ],
+    [
+      { path: '/plane/gundle/' },
+      'lane "gundle" — path: must be "/"-separated segments of letters, digits and -._~ — Fastify reads ":", "*" and "{}" as route syntax',
+    ],
+    [
+      { path: '/plane/../healthz' },
+      'lane "gundle" — path: must not contain "." or ".." — Fastify normalises the request path, so the lane would be unreachable',
+    ],
+    [
+      { path: '/plane/x/./gundle' },
+      'lane "gundle" — path: must not contain "." or ".." — Fastify normalises the request path, so the lane would be unreachable',
+    ],
+    [
+      { rule: [{ type: 'label', ids: [LABEL_ID] }] },
+      'lane "gundle" — rule: unknown field in a lane record (known: name, path, planeSecret, openhandsUrl, openhandsSecret, rules, starveAfter)',
+    ],
   ])('names the lane and the field: %o', (override, message) => {
     expect(() => parseLanes(laneJson(override))).toThrowError(message)
+  })
+
+  it('accepts a nested lane path, so the alphabet rule is not a straitjacket', () => {
+    expect(parseLanes(laneJson({ path: '/plane/v2/gundle' }))[0]?.path).toBe('/plane/v2/gundle')
+  })
+
+  // A misspelled `rules` key is the one validation gap that fails OPEN: a lane with
+  // no rules forwards everything (FR-108), so the filter silently disappears.
+  it('refuses a lane record whose keys it does not know (FR-102)', () => {
+    expect(() => parseLanes(laneJson({ rulesz: [] } as Record<string, unknown>))).toThrowError(
+      'lane "gundle" — rulesz: unknown field in a lane record',
+    )
+  })
+
+  // Two spellings of one endpoint are one destination: OpenHands dedups on
+  // (org_id, source, provider_event_id), so the second lane would collapse into
+  // the first while this check saw two.
+  it.each([
+    [
+      'a trailing slash',
+      '/api/automation/v1/events/org-1/shared',
+      '/api/automation/v1/events/org-1/shared/',
+    ],
+    [
+      'host case',
+      '/api/automation/v1/events/org-1/shared',
+      '/api/automation/v1/events/org-1/shared',
+    ],
+  ])('treats %s as one OpenHands destination', (_label, left, right) => {
+    const raw = JSON.stringify({
+      lanes: [
+        {
+          name: 'a',
+          path: '/a',
+          planeSecret: SECRET,
+          openhandsUrl: `https://openhands.test${left}`,
+          openhandsSecret: SECRET,
+        },
+        {
+          name: 'b',
+          path: '/b',
+          planeSecret: SECRET,
+          openhandsUrl: `https://OPENHANDS.test${right}`,
+          openhandsSecret: SECRET,
+        },
+      ],
+    })
+    expect(() => parseLanes(raw)).toThrowError(
+      'lane "b" — openhandsUrl: two lanes may not share one OpenHands destination',
+    )
+  })
+
+  it('names a bad secret field without echoing the value', () => {
+    let message = ''
+    try {
+      parseLanes(laneJson({ planeSecret: 'leak-me-not' }))
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(message).toContain('lane "gundle" — planeSecret: must be at least 16 characters')
+    expect(message).not.toContain('leak-me-not')
   })
 
   it('refuses two lanes sharing one OpenHands destination', () => {

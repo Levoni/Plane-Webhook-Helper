@@ -27,6 +27,17 @@ export interface Lane {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MIN_SECRET_LENGTH = 16
+// A lane path is handed to Fastify as a ROUTE PATTERN, so it must be a literal
+// path. ":name", "*", "?", "{}" and "()" register a PARAMETERIZED route: a typo
+// in LANES_FILE would swallow another lane's deliveries and forward them to this
+// lane's OpenHands organisation, and a bare wildcard makes Fastify throw a raw
+// Error at startup that names neither lane nor field (FR-102). "." and ".."
+// segments are worse still: Fastify normalises the REQUEST path, so the lane is
+// unreachable at every spelling and slips past the HEALTH_PATH collision check.
+// The accepted alphabet is the one Plane's own webhook paths use: "/"-separated
+// segments of letters, digits and -._~, with no empty or trailing segment.
+const LANE_PATH_PATTERN = /^\/[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*$/
+const DOT_SEGMENT = /(^|\/)\.{1,2}(\/|$)/
 export const DEFAULT_STARVE_AFTER = 20
 
 /** Every validation failure names the lane and the field (FR-102). */
@@ -53,6 +64,54 @@ function requireSecret(record: Record<string, unknown>, field: string, lane: str
     fail(lane, field, `must be at least ${MIN_SECRET_LENGTH} characters`)
   }
   return value
+}
+
+/**
+ * A lane path is a Fastify route pattern, so it has to be a literal path.
+ * Split out of parseLane to keep the decision seam readable and under the
+ * complexity budget.
+ */
+function validatePath(name: string, path: string): void {
+  if (!path.startsWith('/')) fail(name, 'path', 'must start with "/"')
+  if (!LANE_PATH_PATTERN.test(path)) {
+    fail(
+      name,
+      'path',
+      'must be "/"-separated segments of letters, digits and -._~ — Fastify reads ":", "*" and "{}" as route syntax',
+    )
+  }
+  if (DOT_SEGMENT.test(path)) {
+    fail(
+      name,
+      'path',
+      'must not contain "." or ".." — Fastify normalises the request path, so the lane would be unreachable',
+    )
+  }
+}
+
+/** The keys a lane record may carry. Anything else is a typo (FR-102). */
+const LANE_FIELDS = [
+  'name',
+  'path',
+  'planeSecret',
+  'openhandsUrl',
+  'openhandsSecret',
+  'rules',
+  'starveAfter',
+]
+const KNOWN_LANE_FIELDS = new Set(LANE_FIELDS)
+
+/**
+ * An unknown key is a typo, and the one that matters is `rule` for `rules`: a
+ * lane with no rules forwards everything (FR-108), so a misspelled filter fails
+ * OPEN and sends an entire organisation's traffic to one OpenHands org. Refusing
+ * unknown keys turns that into a startup error that names the field.
+ */
+function rejectUnknownFields(record: Record<string, unknown>, name: string): void {
+  for (const key of Object.keys(record)) {
+    if (KNOWN_LANE_FIELDS.has(key)) continue
+    fail(name, key, `unknown field in a lane record (known: ${LANE_FIELDS.join(', ')})`)
+  }
 }
 
 function requireEventsUrl(record: Record<string, unknown>, field: string, lane: string): string {
@@ -117,8 +176,9 @@ function parseStarveAfter(record: Record<string, unknown>, lane: string): number
 function parseLane(entry: unknown, index: number): Lane {
   const record = requireObject(entry, `#${index}`, 'lane')
   const name = requireString(record, 'name', `#${index}`)
+  rejectUnknownFields(record, name)
   const path = requireString(record, 'path', name)
-  if (!path.startsWith('/')) fail(name, 'path', 'must start with "/"')
+  validatePath(name, path)
   return {
     name,
     path,
@@ -143,11 +203,21 @@ const UNIQUE: {
   { key: (lane) => `name:${lane.name}`, field: 'name', message: 'duplicate lane name' },
   { key: (lane) => `path:${lane.path}`, field: 'path', message: 'duplicate lane path' },
   {
-    key: (lane) => `url:${lane.openHandsUrl}`,
+    // Two spellings of one endpoint are one destination. OpenHands dedups on
+    // (org_id, source, provider_event_id), so a trailing slash or a host of
+    // another case would collapse two lanes into one another while looking
+    // distinct to this check. The query is ignored for the same reason: it is
+    // not part of the destination's identity.
+    key: (lane) => `url:${destinationKey(lane.openHandsUrl)}`,
     field: 'openhandsUrl',
     message: 'two lanes may not share one OpenHands destination',
   },
 ]
+
+function destinationKey(url: string): string {
+  const parsed = new URL(url)
+  return `${parsed.origin.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}`
+}
 
 function assertUniqueness(lanes: Lane[]): void {
   const seen = new Set<string>()
