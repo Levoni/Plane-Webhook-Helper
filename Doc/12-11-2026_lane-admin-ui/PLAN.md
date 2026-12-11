@@ -3101,6 +3101,7 @@ git commit -m "feat: stop forwarding for a lane whose Plane condition no longer 
 ## Task 10: The form token
 
 FR-236, AC-224, decision D17. Small enough to be one file and one test file.
+
 > **Done.** Two corrections: the plan's `accepts a value it issued` test asserted `expect(true).toBe(true)` — it proved nothing, so it now asserts `accept(token) === true`; and `accept` as written did not narrow `undefined` out of `string | null | undefined` (tsc error), so the guard is `typeof token !== 'string'`. 8 tests, not 7.
 
 **Files:**
@@ -3229,16 +3230,25 @@ git commit -m "feat: issue single-use form tokens for configuration changes" -m 
 
 ---
 
-## Task 11: HTML escaping and the three screens
+## Task 11: HTML escaping and the three screens — **DONE**
 
 FR-206, FR-227, FR-232, §12 output escaping, AC-204, AC-210. Rendering is separated from routing so the escaping can be tested without HTTP.
+
+> **Done.** Deviations and plan bugs:
+>
+> - The plan's escaping test asserted `not.toContain('onerror=alert(1)')`, which escaping can never satisfy — the attribute text stays in the page as inert text. Asserted instead that no unescaped tag survives (`not.toContain('<img src=x')`) and that the escaped form is present.
+> - `banner(model)` failed tsc: `FormModel` has no `lanes`. Introduced `BannerModel { notice, error, catalog }`.
+> - `renderForm` hit eslint `complexity: 16` — every `lane?.x ?? ''` interpolation counts. Extracted `field`, `secretField`, and `laneFields`.
+> - The plan's form HTML emitted a stray `</p>` after the secret hint.
+> - `picker()` tested "no values available" before "pickers unavailable", so a **failed catalog read blamed the workspace** for having no labels. Reordered, and added a test for the genuinely-empty case.
+> - 23 tests, not the plan's 15.
 
 **Files:**
 
 - Create: `src/admin/render.ts`
 - Create: `tests/admin-render.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 import { describe, expect, it } from 'vitest'
@@ -3497,7 +3507,7 @@ describe('renderForm (FR-211, FR-227, AC-204)', () => {
 })
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 ```bash
 npx vitest run tests/admin-render.test.ts
@@ -3505,7 +3515,7 @@ npx vitest run tests/admin-render.test.ts
 
 Expected: `Cannot find module '../src/admin/render.js'`.
 
-- [ ] **Step 3: Write the renderer**
+- [x] **Step 3: Write the renderer**
 
 Create `src/admin/render.ts`:
 
@@ -3706,7 +3716,7 @@ export function renderForm(model: FormModel): string {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 ```bash
 npx vitest run tests/admin-render.test.ts
@@ -3714,7 +3724,7 @@ npx vitest run tests/admin-render.test.ts
 
 Expected: `Tests 15 passed`. If the `value=""` assertion trips, note that the secret inputs are hard-coded to `value=""` — that is the requirement (FR-227), not a bug to fix in the test.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 npm run format && npm run lint
