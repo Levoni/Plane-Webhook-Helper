@@ -36,7 +36,7 @@ without anyone having to police the automation service itself.
 - **Multiple lanes.** Several Plane-webhook ↔ OpenHands-webhook pairings can coexist, each configured
   independently, and each lane is a one-to-one pairing: one Plane webhook in, one OpenHands
   destination out. A single delivery is never sent to more than one destination — it goes to the
-  one its lane names. Because each lane has its own Plane webhook, the same ticket *change* can
+  one its lane names. Because each lane has its own Plane webhook, the same ticket _change_ can
   reach several lanes; that is the operator's choice to make by keeping lane conditions disjoint.
 - **Condition-based gating per lane**, on the three criteria named in the ticket:
   - **label** — the ticket's label set,
@@ -74,7 +74,7 @@ without anyone having to police the automation service itself.
 - **Security:** Each lane authenticates its own inbound deliveries and signs its own outbound
   deliveries; the credentials are independent per lane and never shared between lanes. A delivery that
   cannot be shown to be genuine for its lane is refused before any condition is considered — conditions
-  decide *what to do with* a genuine delivery, never *whether to trust* one.
+  decide _what to do with_ a genuine delivery, never _whether to trust_ one.
 - **Privacy:** Decisions are made from the delivery itself. No ticket content needs to be stored,
   displayed, or sent anywhere new.
 - **Self-contained decisions:** Whether a delivery meets its conditions must be answerable from the

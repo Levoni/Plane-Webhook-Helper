@@ -18,25 +18,25 @@ Spec: `Doc/12-10-2026_webhook-handler-filtering/Spec.md` (FR-101…FR-119, AC-1�
 
 **Baseline: `f61998c`.** This branch is stacked on the shipped dedup work (PR #2). `src/decision.ts` and `tests/decision.test.ts` **no longer exist** — the `decide` seam was replaced by the `Guard` interface and `DeliveryGuard`. Do not modify any test below; the design is built around them.
 
-| Test | File:lines | What it pins | Consequence |
-| --- | --- | --- | --- |
-| `loadConfig` "applies the documented defaults" | `tests/config.test.ts:15-33` | `loadConfig(env)` returns **exactly** 18 keys (`toEqual`) | `HandlerConfig` must **not** gain a `lanes`/`lanesFile` key. Lane loading lives in `src/lanes.ts`. |
-| `testConfig()` | `tests/helpers/testConfig.ts:14-32` | a complete 18-field `HandlerConfig` literal | Any new **required** `HandlerConfig` field breaks compilation in three places (`src/config.ts:174`, this helper, the `toEqual` above). Lanes add none. |
-| health body, legacy mode | `tests/app-outcomes.test.ts:20-39` (the `healthBody()` helper), used at `:170`, `:177`, `:182`, `:289`; `tests/app-guard.test.ts:196-213` | `GET /healthz` returns **exactly** `{ status, consecutive_forward_failures, last_upstream_status, guard: { forwarded, held: { the seven `HOLD_REASONS` }, evictions } }` | Legacy mode stays byte-identical. In lanes mode those keys stay, `guard` becomes the **sum across lanes**, and `lanes[]` is added. |
-| `tracker.snapshot()` | `tests/failure-tracker.test.ts:7,18,28,38,51` | exact `HealthSnapshot` `{ status, consecutive_forward_failures, last_upstream_status }` | The **global** `FailureTracker` keeps its shape and keeps counting every lane's forward failures; per-lane counters live in a separate object. |
-| guard seam, injected | `tests/app-outcomes.test.ts:250-258` | an object literal `{ evaluate, snapshot }` typed as `Guard` | **`Guard` must not gain a required member.** The rule step is a separate call in `src/app.ts`, not a new `Guard` method. |
-| guard throw | `tests/qa-hardening.test.ts:105-121`, `tests/app-guard.test.ts:264-286` | a throwing guard → `202 { accepted: false }`, nothing forwarded, `dropped(internal)` + `unhandled-error`, `consecutive_forward_failures === 1` | The post-auth fault path stays unchanged; a lane-level `catch` records and rethrows without double-logging. |
-| `app.guard instanceof DeliveryGuard` | `tests/app-guard.test.ts:230` | `AppHandles.guard` is a plain `Guard` — `instanceof` on a `Guard \| undefined` operand is a TS error (TS2358) | `AppHandles.guard` stays non-nullable in both modes; per-lane guards are exposed through the new `AppHandles.lanes`. |
-| `HOLD_REASONS` closed vocabulary | `tests/guard.test.ts:322-334` (exact `GuardSnapshot`), `tests/helpers/guardSnapshot.ts:9-17`, `tests/app-guard.test.ts:85-100`, `:196-213` | the seven guard reasons `unsupported-shape`, `event-id-unusable`, `actor-unknown`, `ticket-unknown`, `actor-suppressed`, `duplicate-event`, `quiet-window` | Lane-rule denials must **not** add a `HOLD_REASONS` entry (that would cascade into `GuardSnapshot.held`, `emptyGuardSnapshot()`, and every pinned health body). They reuse `outcome: 'dropped(rule)'` with their own `reason` tokens plus new record fields. |
-| the 13-key delivery line | `tests/e2e-fixture.test.ts:123-139` | a `forwarded` line has exactly `duration_ms, event, event_id, delivery_id, level, message, outcome, plane_delivery_id, project_id, received_at, upstream, upstream_status, work_item_id` | `lane`, `rules_unsatisfied`, `field_absent` are emitted **only** in lanes mode. |
-| `DeliveryGuard` constructors | `tests/guard.test.ts:11` (2-arg), `:291` (3-arg with logger) | `new DeliveryGuard(config, now, logger?)` | Per-lane guards use that same signature over a per-lane copy of the config. |
-| `fetchStub` | `tests/helpers/fetchStub.ts:22-50` | one `StubOptions` drives every call; `url` is recorded but never dispatched on | Two-lane tests need a new `byUrl` helper (Task 7); the existing stub is left untouched. |
+| Test                                           | File:lines                                                                                                                                 | What it pins                                                                                                                                                                             | Consequence                                                                                                                                                                                                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `loadConfig` "applies the documented defaults" | `tests/config.test.ts:15-33`                                                                                                               | `loadConfig(env)` returns **exactly** 18 keys (`toEqual`)                                                                                                                                | `HandlerConfig` must **not** gain a `lanes`/`lanesFile` key. Lane loading lives in `src/lanes.ts`.                                                                                                                                                           |
+| `testConfig()`                                 | `tests/helpers/testConfig.ts:14-32`                                                                                                        | a complete 18-field `HandlerConfig` literal                                                                                                                                              | Any new **required** `HandlerConfig` field breaks compilation in three places (`src/config.ts:174`, this helper, the `toEqual` above). Lanes add none.                                                                                                       |
+| health body, legacy mode                       | `tests/app-outcomes.test.ts:20-39` (the `healthBody()` helper), used at `:170`, `:177`, `:182`, `:289`; `tests/app-guard.test.ts:196-213`  | `GET /healthz` returns **exactly** `{ status, consecutive_forward_failures, last_upstream_status, guard: { forwarded, held: { the seven `HOLD_REASONS` }, evictions } }`                 | Legacy mode stays byte-identical. In lanes mode those keys stay, `guard` becomes the **sum across lanes**, and `lanes[]` is added.                                                                                                                           |
+| `tracker.snapshot()`                           | `tests/failure-tracker.test.ts:7,18,28,38,51`                                                                                              | exact `HealthSnapshot` `{ status, consecutive_forward_failures, last_upstream_status }`                                                                                                  | The **global** `FailureTracker` keeps its shape and keeps counting every lane's forward failures; per-lane counters live in a separate object.                                                                                                               |
+| guard seam, injected                           | `tests/app-outcomes.test.ts:250-258`                                                                                                       | an object literal `{ evaluate, snapshot }` typed as `Guard`                                                                                                                              | **`Guard` must not gain a required member.** The rule step is a separate call in `src/app.ts`, not a new `Guard` method.                                                                                                                                     |
+| guard throw                                    | `tests/qa-hardening.test.ts:105-121`, `tests/app-guard.test.ts:264-286`                                                                    | a throwing guard → `202 { accepted: false }`, nothing forwarded, `dropped(internal)` + `unhandled-error`, `consecutive_forward_failures === 1`                                           | The post-auth fault path stays unchanged; a lane-level `catch` records and rethrows without double-logging.                                                                                                                                                  |
+| `app.guard instanceof DeliveryGuard`           | `tests/app-guard.test.ts:230`                                                                                                              | `AppHandles.guard` is a plain `Guard` — `instanceof` on a `Guard \| undefined` operand is a TS error (TS2358)                                                                            | `AppHandles.guard` stays non-nullable in both modes; per-lane guards are exposed through the new `AppHandles.lanes`.                                                                                                                                         |
+| `HOLD_REASONS` closed vocabulary               | `tests/guard.test.ts:322-334` (exact `GuardSnapshot`), `tests/helpers/guardSnapshot.ts:9-17`, `tests/app-guard.test.ts:85-100`, `:196-213` | the seven guard reasons `unsupported-shape`, `event-id-unusable`, `actor-unknown`, `ticket-unknown`, `actor-suppressed`, `duplicate-event`, `quiet-window`                               | Lane-rule denials must **not** add a `HOLD_REASONS` entry (that would cascade into `GuardSnapshot.held`, `emptyGuardSnapshot()`, and every pinned health body). They reuse `outcome: 'dropped(rule)'` with their own `reason` tokens plus new record fields. |
+| the 13-key delivery line                       | `tests/e2e-fixture.test.ts:123-139`                                                                                                        | a `forwarded` line has exactly `duration_ms, event, event_id, delivery_id, level, message, outcome, plane_delivery_id, project_id, received_at, upstream, upstream_status, work_item_id` | `lane`, `rules_unsatisfied`, `field_absent` are emitted **only** in lanes mode.                                                                                                                                                                              |
+| `DeliveryGuard` constructors                   | `tests/guard.test.ts:11` (2-arg), `:291` (3-arg with logger)                                                                               | `new DeliveryGuard(config, now, logger?)`                                                                                                                                                | Per-lane guards use that same signature over a per-lane copy of the config.                                                                                                                                                                                  |
+| `fetchStub`                                    | `tests/helpers/fetchStub.ts:22-50`                                                                                                         | one `StubOptions` drives every call; `url` is recorded but never dispatched on                                                                                                           | Two-lane tests need a new `byUrl` helper (Task 7); the existing stub is left untouched.                                                                                                                                                                      |
 
 ### Baseline behaviour the design must respect (from `Doc/12-9-2026_webhook-handler-deduplication/Spec.md`)
 
 - **FR-115:** the guard runs strictly after auth and parse, and never mutates state for a delivery that failed auth or parsing. The rule step sits in the same window.
 - **FR-110:** a delivery held by a rule must not open or extend a quiet window. Running the rule step **before** the guard satisfies this trivially: a rule-denied delivery never reaches the guard, so it consumes no dedup slot and no window.
-- **FR-102 / `hold()` (`src/guard.ts:247`):** a *guard*-held delivery still records its `event_id` as seen (except `duplicate-event` and an unusable id). Unaffected by lane rules.
+- **FR-102 / `hold()` (`src/guard.ts:247`):** a _guard_-held delivery still records its `event_id` as seen (except `duplicate-event` and an unusable id). Unaffected by lane rules.
 - **FR-111 / FR-112:** the guard's seven-step order is fixed and the decision stays synchronous with no await between check and write. The rule step is likewise synchronous and side-effect free.
 - **FR-118:** `src/signature.ts` and `src/forwarder.ts` are not modified. Per-lane secrets/destination come from a copied config, not from new forwarder parameters.
 - **FR-126:** archived/deleted tickets, no-op updates, and `issue_label` deliveries are deliberately ordinary activity for the guard — "deciding otherwise is `AUTOAGENT-3`'s job". The rule step is where that decision lands.
@@ -44,6 +44,7 @@ Spec: `Doc/12-10-2026_webhook-handler-filtering/Spec.md` (FR-101…FR-119, AC-1�
 - **FR-109:** the ticket id is `data.id`, never `entity_id` (on an `issue_label` delivery `entity_id` is the label). `deliveryIds()` in `src/payload.ts` logs `entity_id` — pinned at `tests/app-guard.test.ts:336`.
 - **Spec §9 (this feature):** "each lane gets its own dedup scope, which is correct" — one `DeliveryGuard` per lane.
 - **`Doc/plane-webhook-ingestion.md`:** OpenHands dedups on `(org_id, source, provider_event_id)`, so two lanes must never share one destination; `event_id` is the dedupe key.
+
 ### Constraints from `AGENTS.md`
 
 - One conventional commit per task, body must contain `Plane: AUTOAGENT-3`.
@@ -58,22 +59,22 @@ Spec: `Doc/12-10-2026_webhook-handler-filtering/Spec.md` (FR-101…FR-119, AC-1�
 
 ## File structure
 
-| File | Responsibility | Created / modified |
-| --- | --- | --- |
-| `src/lanes.ts` | Lane + rule **declaration**: parse the lanes file, validate every field, enforce uniqueness (name, path, destination), build the legacy `default` lane from env | **created** |
-| `src/rules.ts` | Rule **evaluation**: given a lane's rule set and a payload, decide allow/deny and report which rule types were unsatisfied and which fields were absent. Pure, synchronous, no I/O | **created** |
-| `src/lane-state.ts` | Per-lane **counters** and the two starvation signals (`stale`, `unsatisfiable`). In-memory only | **created** |
-| `src/guard.ts` | The shipped dedup guard — `Guard`, `DeliveryGuard`, `HOLD_REASONS`, `GuardSnapshot`. Each lane gets **its own instance** | **unchanged (instantiated per lane)** |
-| `src/identity.ts` | `extractIdentity()` — the envelope check and the FR-107 actor semantics the rule engine reuses for the actor rule | **unchanged (imported)** |
-| `src/app.ts` | Ingress: path → lane lookup, per-lane signature check, per-lane rule step, per-lane guard, per-lane forward, per-lane counters, per-lane log fields, health body | **modified** |
-| `src/logging.ts` | `DeliveryRecord` gains `lane`, `rules_unsatisfied`, `field_absent` | **modified** |
-| `src/config.ts` | Export `required()` so `src/lanes.ts` can reuse the same "Missing required setting: X" error. Nothing else changes | **modified (one line)** |
-| `src/server.ts` | Load lanes at startup, pass them to `buildApp`, log a secret-free lane summary | **modified** |
-| `src/forwarder.ts` | **unchanged** — per-lane destination/secret are supplied by cloning the config | — |
-| `tests/lanes.test.ts`, `tests/rules.test.ts`, `tests/lane-state.test.ts`, `tests/app-lanes.test.ts` | New unit tests | **created** |
-| `tests/e2e-lanes.test.ts` | Two-lane end-to-end: same payload, different paths, different outcomes | **created** |
-| `tests/helpers/testLanes.ts` | Lane fixture builder for tests | **created** |
-| `.env.example`, `README.md` | Document `LANES_FILE` and the per-lane fields | **modified** |
+| File                                                                                                | Responsibility                                                                                                                                                                     | Created / modified                    |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `src/lanes.ts`                                                                                      | Lane + rule **declaration**: parse the lanes file, validate every field, enforce uniqueness (name, path, destination), build the legacy `default` lane from env                    | **created**                           |
+| `src/rules.ts`                                                                                      | Rule **evaluation**: given a lane's rule set and a payload, decide allow/deny and report which rule types were unsatisfied and which fields were absent. Pure, synchronous, no I/O | **created**                           |
+| `src/lane-state.ts`                                                                                 | Per-lane **counters** and the two starvation signals (`stale`, `unsatisfiable`). In-memory only                                                                                    | **created**                           |
+| `src/guard.ts`                                                                                      | The shipped dedup guard — `Guard`, `DeliveryGuard`, `HOLD_REASONS`, `GuardSnapshot`. Each lane gets **its own instance**                                                           | **unchanged (instantiated per lane)** |
+| `src/identity.ts`                                                                                   | `extractIdentity()` — the envelope check and the FR-107 actor semantics the rule engine reuses for the actor rule                                                                  | **unchanged (imported)**              |
+| `src/app.ts`                                                                                        | Ingress: path → lane lookup, per-lane signature check, per-lane rule step, per-lane guard, per-lane forward, per-lane counters, per-lane log fields, health body                   | **modified**                          |
+| `src/logging.ts`                                                                                    | `DeliveryRecord` gains `lane`, `rules_unsatisfied`, `field_absent`                                                                                                                 | **modified**                          |
+| `src/config.ts`                                                                                     | Export `required()` so `src/lanes.ts` can reuse the same "Missing required setting: X" error. Nothing else changes                                                                 | **modified (one line)**               |
+| `src/server.ts`                                                                                     | Load lanes at startup, pass them to `buildApp`, log a secret-free lane summary                                                                                                     | **modified**                          |
+| `src/forwarder.ts`                                                                                  | **unchanged** — per-lane destination/secret are supplied by cloning the config                                                                                                     | —                                     |
+| `tests/lanes.test.ts`, `tests/rules.test.ts`, `tests/lane-state.test.ts`, `tests/app-lanes.test.ts` | New unit tests                                                                                                                                                                     | **created**                           |
+| `tests/e2e-lanes.test.ts`                                                                           | Two-lane end-to-end: same payload, different paths, different outcomes                                                                                                             | **created**                           |
+| `tests/helpers/testLanes.ts`                                                                        | Lane fixture builder for tests                                                                                                                                                     | **created**                           |
+| `.env.example`, `README.md`                                                                         | Document `LANES_FILE` and the per-lane fields                                                                                                                                      | **modified**                          |
 
 ---
 
@@ -172,11 +173,31 @@ describe('parseLanes', () => {
     [{ name: '' }, 'lane "#0" — name: must be a non-empty string'],
     [{ path: 'plane/gundle' }, 'lane "gundle" — path: must start with "/"'],
     [{ planeSecret: 'short' }, 'lane "gundle" — planeSecret: must be at least 16 characters'],
-    [{ openhandsUrl: 'ftp://openhands.test/events/x' }, 'lane "gundle" — openhandsUrl: must be an absolute http or https URL'],
-    [{ openhandsUrl: 'https://openhands.test/hooks/x' }, 'lane "gundle" — openhandsUrl: must point at an OpenHands events endpoint'],
-    [{ rules: [{ type: 'sprint', ids: [LABEL_ID] }] }, 'lane "gundle" — rules[0].type: must be "label", "state", or "actor"'],
-    [{ rules: [{ type: 'label', ids: ['not-a-uuid'] }] }, 'lane "gundle" — rules[0].ids: each value must be a Plane UUID'],
-    [{ rules: [{ type: 'label', ids: [LABEL_ID] }, { type: 'label', ids: [STATE_ID] }] }, 'lane "gundle" — rules: at most one rule per type'],
+    [
+      { openhandsUrl: 'ftp://openhands.test/events/x' },
+      'lane "gundle" — openhandsUrl: must be an absolute http or https URL',
+    ],
+    [
+      { openhandsUrl: 'https://openhands.test/hooks/x' },
+      'lane "gundle" — openhandsUrl: must point at an OpenHands events endpoint',
+    ],
+    [
+      { rules: [{ type: 'sprint', ids: [LABEL_ID] }] },
+      'lane "gundle" — rules[0].type: must be "label", "state", or "actor"',
+    ],
+    [
+      { rules: [{ type: 'label', ids: ['not-a-uuid'] }] },
+      'lane "gundle" — rules[0].ids: each value must be a Plane UUID',
+    ],
+    [
+      {
+        rules: [
+          { type: 'label', ids: [LABEL_ID] },
+          { type: 'label', ids: [STATE_ID] },
+        ],
+      },
+      'lane "gundle" — rules: at most one rule per type',
+    ],
   ])('names the lane and the field: %o', (override, message) => {
     expect(() => parseLanes(laneJson(override))).toThrowError(message)
   })
@@ -184,11 +205,25 @@ describe('parseLanes', () => {
   it('refuses two lanes sharing one OpenHands destination', () => {
     const raw = JSON.stringify({
       lanes: [
-        { name: 'a', path: '/a', planeSecret: SECRET, openhandsUrl: 'https://openhands.test/api/automation/v1/events/org-1/shared', openhandsSecret: SECRET },
-        { name: 'b', path: '/b', planeSecret: SECRET, openhandsUrl: 'https://openhands.test/api/automation/v1/events/org-1/shared', openhandsSecret: SECRET },
+        {
+          name: 'a',
+          path: '/a',
+          planeSecret: SECRET,
+          openhandsUrl: 'https://openhands.test/api/automation/v1/events/org-1/shared',
+          openhandsSecret: SECRET,
+        },
+        {
+          name: 'b',
+          path: '/b',
+          planeSecret: SECRET,
+          openhandsUrl: 'https://openhands.test/api/automation/v1/events/org-1/shared',
+          openhandsSecret: SECRET,
+        },
       ],
     })
-    expect(() => parseLanes(raw)).toThrowError('lane "b" — openhandsUrl: two lanes may not share one OpenHands destination')
+    expect(() => parseLanes(raw)).toThrowError(
+      'lane "b" — openhandsUrl: two lanes may not share one OpenHands destination',
+    )
   })
 
   it('refuses duplicate lane names and duplicate paths', () => {
@@ -278,7 +313,8 @@ function requireString(record: Record<string, unknown>, field: string, lane: str
 
 function requireSecret(record: Record<string, unknown>, field: string, lane: string): string {
   const value = requireString(record, field, lane)
-  if (value.length < MIN_SECRET_LENGTH) fail(lane, field, `must be at least ${MIN_SECRET_LENGTH} characters`)
+  if (value.length < MIN_SECRET_LENGTH)
+    fail(lane, field, `must be at least ${MIN_SECRET_LENGTH} characters`)
   return value
 }
 
@@ -294,7 +330,8 @@ function requireEventsUrl(record: Record<string, unknown>, field: string, lane: 
     fail(lane, field, 'must be an absolute http or https URL')
   }
   // The OpenHands events endpoint is the only destination this handler can sign for.
-  if (!parsed.pathname.includes('/events/')) fail(lane, field, 'must point at an OpenHands events endpoint')
+  if (!parsed.pathname.includes('/events/'))
+    fail(lane, field, 'must point at an OpenHands events endpoint')
   return value
 }
 
@@ -304,9 +341,11 @@ function requireRuleType(value: unknown, lane: string, index: number): RuleType 
 }
 
 function requireIds(value: unknown, lane: string, index: number): string[] {
-  if (!Array.isArray(value) || value.length === 0) fail(lane, `rules[${index}].ids`, 'must be a non-empty array of Plane UUIDs')
+  if (!Array.isArray(value) || value.length === 0)
+    fail(lane, `rules[${index}].ids`, 'must be a non-empty array of Plane UUIDs')
   for (const id of value) {
-    if (typeof id !== 'string' || !UUID.test(id)) fail(lane, `rules[${index}].ids`, 'each value must be a Plane UUID')
+    if (typeof id !== 'string' || !UUID.test(id))
+      fail(lane, `rules[${index}].ids`, 'each value must be a Plane UUID')
   }
   return value as string[]
 }
@@ -316,7 +355,10 @@ function parseRules(value: unknown, lane: string): LaneRule[] {
   if (!Array.isArray(value)) fail(lane, 'rules', 'must be an array')
   const rules = value.map((entry, index) => {
     const record = requireObject(entry, lane, `rules[${index}]`)
-    return { type: requireRuleType(record.type, lane, index), ids: requireIds(record.ids, lane, index) }
+    return {
+      type: requireRuleType(record.type, lane, index),
+      ids: requireIds(record.ids, lane, index),
+    }
   })
   const types = new Set(rules.map((rule) => rule.type))
   if (types.size !== rules.length) fail(lane, 'rules', 'at most one rule per type')
@@ -353,7 +395,11 @@ function assertUniqueness(lanes: Lane[]): void {
   for (const lane of lanes) {
     for (const key of [`name:${lane.name}`, `path:${lane.path}`, `url:${lane.openHandsUrl}`]) {
       if (seen.has(key)) {
-        const field = key.startsWith('name') ? 'name' : key.startsWith('path') ? 'path' : 'openhandsUrl'
+        const field = key.startsWith('name')
+          ? 'name'
+          : key.startsWith('path')
+            ? 'path'
+            : 'openhandsUrl'
         const message =
           field === 'openhandsUrl'
             ? 'two lanes may not share one OpenHands destination'
@@ -419,7 +465,11 @@ Expected: no output from ESLint (in particular no `complexity` error). If ESLint
 const UNIQUE: { key: (lane: Lane) => string; field: string; message: string }[] = [
   { key: (lane) => `name:${lane.name}`, field: 'name', message: 'duplicate lane name' },
   { key: (lane) => `path:${lane.path}`, field: 'path', message: 'duplicate lane path' },
-  { key: (lane) => `url:${lane.openHandsUrl}`, field: 'openhandsUrl', message: 'two lanes may not share one OpenHands destination' },
+  {
+    key: (lane) => `url:${lane.openHandsUrl}`,
+    field: 'openhandsUrl',
+    message: 'two lanes may not share one OpenHands destination',
+  },
 ]
 ```
 
@@ -451,7 +501,7 @@ Plane: AUTOAGENT-3"
 Append to `tests/lanes.test.ts`:
 
 ```ts
-import { loadLanes } from '../src/lanes.js'   // add to the import block
+import { loadLanes } from '../src/lanes.js' // add to the import block
 
 const ENV = {
   WEBHOOK_PATH: '/plane',
@@ -461,7 +511,7 @@ const ENV = {
 }
 
 describe('loadLanes', () => {
-  it('builds one default lane from today\'s environment when LANES_FILE is unset', () => {
+  it("builds one default lane from today's environment when LANES_FILE is unset", () => {
     expect(loadLanes(ENV)).toEqual([
       {
         name: 'default',
@@ -487,15 +537,17 @@ describe('loadLanes', () => {
   })
 
   it('reports an unreadable lanes file', () => {
-    expect(() => loadLanes({ LANES_FILE: '/missing.json' }, () => {
-      throw new Error('ENOENT')
-    })).toThrowError('Lanes file could not be read: /missing.json')
+    expect(() =>
+      loadLanes({ LANES_FILE: '/missing.json' }, () => {
+        throw new Error('ENOENT')
+      }),
+    ).toThrowError('Lanes file could not be read: /missing.json')
   })
 
   it('refuses a lane path that collides with HEALTH_PATH', () => {
-    expect(() => loadLanes({ LANES_FILE: '/lanes.json', HEALTH_PATH: '/plane/gundle' }, () => laneJson())).toThrowError(
-      'lane "gundle" — path: must not collide with HEALTH_PATH',
-    )
+    expect(() =>
+      loadLanes({ LANES_FILE: '/lanes.json', HEALTH_PATH: '/plane/gundle' }, () => laneJson()),
+    ).toThrowError('lane "gundle" — path: must not collide with HEALTH_PATH')
   })
 })
 ```
@@ -627,12 +679,20 @@ describe('evaluateRules', () => {
 
   it('a matching label rule allows the delivery', () => {
     const payload = delivery({ label_ids: [LABEL_ID, OTHER_LABEL] })
-    expect(evaluateRules([labelRule], payload)).toEqual({ allow: true, unsatisfied: [], fieldAbsent: [] })
+    expect(evaluateRules([labelRule], payload)).toEqual({
+      allow: true,
+      unsatisfied: [],
+      fieldAbsent: [],
+    })
   })
 
   it('a non-matching label rule denies it and names the rule type', () => {
     const payload = delivery({ label_ids: [OTHER_LABEL] })
-    expect(evaluateRules([labelRule], payload)).toEqual({ allow: false, unsatisfied: ['label'], fieldAbsent: [] })
+    expect(evaluateRules([labelRule], payload)).toEqual({
+      allow: false,
+      unsatisfied: ['label'],
+      fieldAbsent: [],
+    })
   })
 
   it('matches a scalar field as well as an array', () => {
@@ -674,7 +734,9 @@ describe('evaluateRules', () => {
   })
 
   it('ignores non-string entries in an array field', () => {
-    expect(evaluateRules([labelRule], delivery({ label_ids: [42, null, LABEL_ID] })).allow).toBe(true)
+    expect(evaluateRules([labelRule], delivery({ label_ids: [42, null, LABEL_ID] })).allow).toBe(
+      true,
+    )
     expect(evaluateRules([labelRule], delivery({ label_ids: [] })).unsatisfied).toEqual(['label'])
   })
 
@@ -687,9 +749,23 @@ describe('evaluateRules', () => {
 
   it('defers a malformed envelope to the guard, reporting nothing (FR-122)', () => {
     const shapeB = { event: 'issue', action: 'updated', data: { labels: [] } }
-    expect(evaluateRules([labelRule], shapeB)).toEqual({ allow: true, unsatisfied: [], fieldAbsent: [] })
-    const unknownEntity = { version: 'v2', event: 'workitem.updated', entity_type: 'label', event_id: 'e1', data: {} }
-    expect(evaluateRules([labelRule], unknownEntity)).toEqual({ allow: true, unsatisfied: [], fieldAbsent: [] })
+    expect(evaluateRules([labelRule], shapeB)).toEqual({
+      allow: true,
+      unsatisfied: [],
+      fieldAbsent: [],
+    })
+    const unknownEntity = {
+      version: 'v2',
+      event: 'workitem.updated',
+      entity_type: 'label',
+      event_id: 'e1',
+      data: {},
+    }
+    expect(evaluateRules([labelRule], unknownEntity)).toEqual({
+      allow: true,
+      unsatisfied: [],
+      fieldAbsent: [],
+    })
   })
 
   it('is pure — the same inputs give the same output', () => {
@@ -743,9 +819,7 @@ function anyIdMatches(ids: string[], raw: unknown): boolean {
 function fieldOf(payload: JsonObject, field: string, actorId: string | null): unknown {
   if (field === 'updated_by_id') return actorId
   const data =
-    typeof payload.data === 'object' && payload.data !== null
-      ? (payload.data as JsonObject)
-      : {}
+    typeof payload.data === 'object' && payload.data !== null ? (payload.data as JsonObject) : {}
   return data[field] ?? payload[field]
 }
 
@@ -813,6 +887,7 @@ import { describe, expect, it } from 'vitest'
 
 import { LaneCounters } from '../src/lane-state.js'
 import type { ForwardResult } from '../src/forwarder.js'
+import type { RuleDecision } from '../src/rules.js'
 
 const lane = {
   name: 'gundle',
@@ -825,12 +900,21 @@ const lane = {
 }
 
 const forwarded: ForwardResult = { outcome: 'forwarded', status: 200, body: null, bodyBytes: 10 }
-const upstream500: ForwardResult = { outcome: 'dropped(upstream-status)', status: 500, body: null, bodyBytes: 10 }
+const upstream500: ForwardResult = {
+  outcome: 'dropped(upstream-status)',
+  status: 500,
+  body: null,
+  bodyBytes: 10,
+}
 const unreachable: ForwardResult = {
   outcome: 'dropped(upstream-unreachable)',
   status: null,
   body: null,
   bodyBytes: 10,
+}
+
+function allowed(): RuleDecision {
+  return { allow: true, unsatisfied: [], fieldAbsent: [] }
 }
 
 describe('LaneCounters', () => {
@@ -870,9 +954,9 @@ describe('LaneCounters', () => {
 
   it('counts forwards and upstream failures', () => {
     const counters = new LaneCounters(lane, 3)
-    counters.observe({ allow: true })
+    counters.observe(allowed())
     counters.recordForward(forwarded)
-    counters.observe({ allow: true })
+    counters.observe(allowed())
     counters.recordForward(upstream500)
     expect(counters.snapshot()).toMatchObject({
       deliveries_seen: 2,
@@ -892,7 +976,7 @@ describe('LaneCounters', () => {
     expect(counters.snapshot().state).toBe('ok')
   })
 
-  it('keeps one lane\'s failures out of another lane\'s counters', () => {
+  it("keeps one lane's failures out of another lane's counters", () => {
     const a = new LaneCounters(lane, 1)
     const other = { ...lane, name: 'other', path: '/other' }
     const b = new LaneCounters(other, 1)
@@ -952,7 +1036,10 @@ export class LaneCounters {
   private failures = 0
   private lastStatus: number | null = null
 
-  constructor(private readonly lane: Lane, private readonly threshold: number) {}
+  constructor(
+    private readonly lane: Lane,
+    private readonly threshold: number,
+  ) {}
 
   /** Called once for every authenticated delivery that reached the rules. */
   observe(decision: RuleDecision): void {
@@ -1052,7 +1139,12 @@ describe('starvation signals', () => {
     expect(counters.snapshot().state).toBe('ok')
     expect(counters.snapshot().rule_signals).toEqual([
       { type: 'label', ids_seen: 1, matched: 0 },
-      { type: 'state', ids_seen: 1, matched: 0 },
+      // Plan erratum (found in Task 5): `matched` counts a rule the delivery
+      // satisfied, and this delivery carried `state_id` and satisfied the state
+      // rule — it was dropped for the label alone. `matched: 0` here contradicted
+      // the Task 5 implementation sketch two lines below, which increments
+      // `matched` whenever a rule is neither unsatisfied nor field-absent.
+      { type: 'state', ids_seen: 1, matched: 1 },
     ])
   })
 
@@ -1090,7 +1182,8 @@ describe('starvation signals', () => {
       counters.observe({ allow: false, unsatisfied: ['state'], fieldAbsent: [] })
     }
     // Strict, but satisfiable: one delivery in six passes both rules.
-    counters.observe({ allow: true })
+    // `RuleDecision` fields are required, so the passing case spells them out.
+    counters.observe({ allow: true, unsatisfied: [], fieldAbsent: [] })
     counters.recordForward(forwarded)
     expect(counters.snapshot().state).toBe('ok')
   })
@@ -1110,7 +1203,7 @@ describe('starvation signals', () => {
 
   it('a lane with no rules is never flagged', () => {
     const counters = new LaneCounters({ ...lane, rules: [], starveAfter: 1 }, 5)
-    counters.observe({ allow: true })
+    counters.observe({ allow: true, unsatisfied: [], fieldAbsent: [] })
     expect(counters.snapshot().state).toBe('ok')
     expect(counters.snapshot().rule_signals).toEqual([])
   })
@@ -1153,6 +1246,7 @@ export interface LaneSignals {
 Add the two signal methods to `LaneCounters`. The counters already hold what they
 need: `idsSeen` only moves when the field was present, and `matched` only moves
 when the rule was satisfied.
+
 ```ts
   /**
    * FR-116 signal 1: a rule whose ids appear in none of the deliveries that
@@ -1295,7 +1389,9 @@ describe('lane ingress', () => {
       lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL, [{ type: 'label', ids: [OTHER_LABEL] }])],
     })
 
-    const response = await post(app.app, JSON.stringify(v2({ ticket: TICKET_A })), { path: GUNDLE_PATH })
+    const response = await post(app.app, JSON.stringify(v2({ ticket: TICKET_A })), {
+      path: GUNDLE_PATH,
+    })
     expect(response.statusCode).toBe(202)
     expect(response.json()).toEqual({ accepted: true })
     expect(app.requests).toHaveLength(0)
@@ -1311,7 +1407,9 @@ describe('lane ingress', () => {
   })
 
   it('a rule whose field is absent reports the absence, not a mismatch (FR-119)', async () => {
-    const app = buildTestApp({ lanes: [testLane('ops', OPS_PATH, OPS_URL, [{ type: 'state', ids: [STATE_A] }])] })
+    const app = buildTestApp({
+      lanes: [testLane('ops', OPS_PATH, OPS_URL, [{ type: 'state', ids: [STATE_A] }])],
+    })
 
     await post(app.app, JSON.stringify(v2({ ticket: TICKET_A })), { path: OPS_PATH })
 
@@ -1329,12 +1427,19 @@ describe('lane ingress', () => {
       lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL, [{ type: 'label', ids: [OTHER_LABEL] }])],
     })
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const response = await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e1' })), {
-        path: GUNDLE_PATH,
-      })
+      const response = await post(
+        app.app,
+        JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e1' })),
+        {
+          path: GUNDLE_PATH,
+        },
+      )
       expect(response.statusCode).toBe(202)
     }
-    expect(app.logger.deliveries.map((line) => line.reason)).toEqual(['rule-unsatisfied', 'rule-unsatisfied'])
+    expect(app.logger.deliveries.map((line) => line.reason)).toEqual([
+      'rule-unsatisfied',
+      'rule-unsatisfied',
+    ])
 
     const health = (await app.app.inject({ method: 'GET', url: '/healthz' })).json() as {
       lanes: { name: string; guard: { held: Record<string, number> } }[]
@@ -1358,8 +1463,12 @@ describe('lane ingress', () => {
     const app = buildTestApp({
       lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL), testLane('ops', OPS_PATH, OPS_URL)],
     })
-    await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e1' })), { path: GUNDLE_PATH })
-    await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e2' })), { path: GUNDLE_PATH })
+    await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e1' })), {
+      path: GUNDLE_PATH,
+    })
+    await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e2' })), {
+      path: GUNDLE_PATH,
+    })
     const response = await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e3' })), {
       path: OPS_PATH,
     })
@@ -1468,17 +1577,17 @@ export function configFor(lane: Lane, config: HandlerConfig): HandlerConfig {
 Add to `tests/lanes.test.ts`:
 
 ```ts
-  it('configFor substitutes the lane destination and secrets, keeping the bounds', () => {
-    const base = testConfig()
-    const lane = testLane('gundle', GUNDLE_PATH, GUNDLE_URL)
-    const derived = configFor(lane, base)
+it('configFor substitutes the lane destination and secrets, keeping the bounds', () => {
+  const base = testConfig()
+  const lane = testLane('gundle', GUNDLE_PATH, GUNDLE_URL)
+  const derived = configFor(lane, base)
 
-    expect(derived.openHandsUrl).toBe(GUNDLE_URL)
-    expect(derived.planeSecret).toBe(base.planeSecret)
-    expect(derived.failureThreshold).toBe(base.failureThreshold)
-    expect(derived.webhookPath).toBe(base.webhookPath)
-    expect(Object.keys(derived).sort()).toEqual(Object.keys(base).sort())
-  })
+  expect(derived.openHandsUrl).toBe(GUNDLE_URL)
+  expect(derived.planeSecret).toBe(base.planeSecret)
+  expect(derived.failureThreshold).toBe(base.failureThreshold)
+  expect(derived.webhookPath).toBe(base.webhookPath)
+  expect(Object.keys(derived).sort()).toEqual(Object.keys(base).sort())
+})
 ```
 
 - [ ] **Step 5: Rewrite `src/app.ts`**
@@ -1490,12 +1599,7 @@ Imports change to:
 ```ts
 import type { HandlerConfig } from './config.js'
 import { FailureTracker } from './failure-tracker.js'
-import {
-  aggregateGuardSnapshot,
-  HOLD_REASONS,
-  type Guard,
-  type GuardSnapshot,
-} from './guard.js'
+import { aggregateGuardSnapshot, HOLD_REASONS, type Guard, type GuardSnapshot } from './guard.js'
 import { LaneCounters } from './lane-state.js'
 import { configFor, defaultLane, type Lane } from './lanes.js'
 import { evaluateRules, type RuleDecision } from './rules.js'
@@ -1671,7 +1775,10 @@ function registerLane(
 }
 
 function healthBody(tracker: FailureTracker, lanes: LaneRuntime[], lanesMode: boolean) {
-  const body = { ...tracker.snapshot(), guard: aggregateGuardSnapshot(lanes.map((entry) => entry.guard)) }
+  const body = {
+    ...tracker.snapshot(),
+    guard: aggregateGuardSnapshot(lanes.map((entry) => entry.guard)),
+  }
   return lanesMode ? { ...body, lanes: lanes.map(laneHealth) } : body
 }
 
@@ -1996,10 +2103,10 @@ export function stubFetchByUrl(responses: Record<string, StubOptions>) {
 Add `upstreamByUrl?: Record<string, StubOptions>` to the options object and:
 
 ```ts
-  const { fetchImpl, requests } =
-    options.upstreamByUrl === undefined
-      ? stubFetch(options.upstream)
-      : stubFetchByUrl(options.upstreamByUrl)
+const { fetchImpl, requests } =
+  options.upstreamByUrl === undefined
+    ? stubFetch(options.upstream)
+    : stubFetchByUrl(options.upstreamByUrl)
 ```
 
 - [ ] **Step 3: Write the failing tests** — `tests/app-lane-health.test.ts`
@@ -2045,13 +2152,23 @@ describe('per-lane health', () => {
       upstreamByUrl: { [GUNDLE_URL]: UPSTREAM_DOWN },
     })
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      await post(app.app, JSON.stringify(v2({ ticket: '709afc6a-4b8a-4b66-9c74-0c05a62ae19c', eventId: `g${attempt}` })), {
-        path: GUNDLE_PATH,
-      })
+      await post(
+        app.app,
+        JSON.stringify(
+          v2({ ticket: '709afc6a-4b8a-4b66-9c74-0c05a62ae19c', eventId: `g${attempt}` }),
+        ),
+        {
+          path: GUNDLE_PATH,
+        },
+      )
     }
-    await post(app.app, JSON.stringify(v2({ ticket: '709afc6a-4b8a-4b66-9c74-0c05a62ae19c', eventId: 'o1' })), {
-      path: OPS_PATH,
-    })
+    await post(
+      app.app,
+      JSON.stringify(v2({ ticket: '709afc6a-4b8a-4b66-9c74-0c05a62ae19c', eventId: 'o1' })),
+      {
+        path: OPS_PATH,
+      },
+    )
 
     const body = await health(app)
     const lanes = byName(body.lanes)
@@ -2085,7 +2202,9 @@ describe('per-lane health', () => {
     const app = buildTestApp({
       lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL), testLane('ops', OPS_PATH, OPS_URL)],
     })
-    await post(app.app, JSON.stringify(v2({ ticket: '709afc6a-4b8a-4b66-9c74-0c05a62ae19c' })), { path: OPS_PATH })
+    await post(app.app, JSON.stringify(v2({ ticket: '709afc6a-4b8a-4b66-9c74-0c05a62ae19c' })), {
+      path: OPS_PATH,
+    })
 
     const body = await health(app)
     expect(body.lanes.map((lane) => lane.name)).toEqual(['gundle', 'ops'])
@@ -2097,9 +2216,13 @@ describe('per-lane health', () => {
       lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL, [{ type: 'label', ids: [OTHER_LABEL] }])],
     })
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      await post(app.app, JSON.stringify(v2({ ticket: `709afc6a-4b8a-4b66-9c74-0c05a62ae19${attempt}` })), {
-        path: GUNDLE_PATH,
-      })
+      await post(
+        app.app,
+        JSON.stringify(v2({ ticket: `709afc6a-4b8a-4b66-9c74-0c05a62ae19${attempt}` })),
+        {
+          path: GUNDLE_PATH,
+        },
+      )
     }
 
     const body = await health(app)
@@ -2206,21 +2329,21 @@ export function describeLane(lane: Lane): {
 - [ ] **Step 3: Wire `src/server.ts`**
 
 ```ts
-  const config = loadConfig(process.env)
-  const logger = createLogger(config)
-  logger.startup(describeConfig(config))
+const config = loadConfig(process.env)
+const logger = createLogger(config)
+logger.startup(describeConfig(config))
 
-  const lanes = loadLanes(process.env)
-  if (lanes !== null) {
-    logger.info('lanes-loaded', { count: lanes.length, lanes: lanes.map(describeLane) })
-  }
+const lanes = loadLanes(process.env)
+if (lanes !== null) {
+  logger.info('lanes-loaded', { count: lanes.length, lanes: lanes.map(describeLane) })
+}
 
-  const handles = buildApp({
-    config,
-    logger,
-    fetchImpl: createFetchAdapter(),
-    ...(lanes === null ? {} : { lanes }),
-  })
+const handles = buildApp({
+  config,
+  logger,
+  fetchImpl: createFetchAdapter(),
+  ...(lanes === null ? {} : { lanes }),
+})
 ```
 
 `shutdown` keeps logging `{ signal, ...handles.tracker.snapshot() }` unchanged.
@@ -2269,7 +2392,9 @@ const LABEL_ID = 'da2906b4-2183-48eb-b0d3-d445673f9940'
 const STATE_ID = '7f37e150-905d-4800-933b-517a0642203d'
 
 const issueBytes = await readFile(new URL('./fixtures/plane-v2-delivery.json', import.meta.url))
-const labelBytes = await readFile(new URL('./fixtures/plane-v2-label-delivery.json', import.meta.url))
+const labelBytes = await readFile(
+  new URL('./fixtures/plane-v2-label-delivery.json', import.meta.url),
+)
 ```
 
 Assertions, in this order:

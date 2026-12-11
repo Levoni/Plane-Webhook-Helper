@@ -4,13 +4,16 @@ import { LaneCounters } from '../src/lane-state.js'
 import type { ForwardResult } from '../src/forwarder.js'
 import type { RuleDecision } from '../src/rules.js'
 
+const LABEL_ID = 'e83ec99c-862c-4625-8365-058b4b8ff589'
+const STATE_ID = '9071c1a8-ebb4-4a8b-9705-991535703199'
+
 const lane = {
   name: 'gundle',
   path: '/plane/gundle',
   planeSecret: 'a-secret-at-least-sixteen-chars',
   openHandsUrl: 'https://openhands.test/api/automation/v1/events/org-1/gundle',
   openHandsSecret: 'a-secret-at-least-sixteen-chars',
-  rules: [{ type: 'label' as const, ids: ['e83ec99c-862c-4625-8365-058b4b8ff589'] }],
+  rules: [{ type: 'label' as const, ids: [LABEL_ID] }],
   starveAfter: 20,
 }
 
@@ -110,5 +113,93 @@ describe('LaneCounters', () => {
     const counters = new LaneCounters(lane, 2)
     counters.recordInternalFailure()
     expect(counters.snapshot().consecutive_forward_failures).toBe(1)
+  })
+})
+
+describe('starvation signals', () => {
+  const twoRules = {
+    ...lane,
+    rules: [
+      { type: 'label' as const, ids: [LABEL_ID] },
+      { type: 'state' as const, ids: [STATE_ID] },
+    ],
+    starveAfter: 3,
+  }
+
+  it('reports nothing before the signal window is reached', () => {
+    const counters = new LaneCounters(twoRules, 5)
+    counters.observe({ allow: false, unsatisfied: ['label'], fieldAbsent: [] })
+    expect(counters.snapshot().state).toBe('ok')
+    expect(counters.snapshot().rule_signals).toEqual([
+      { type: 'label', ids_seen: 1, matched: 0 },
+      // The delivery carried state_id and satisfied that rule; it was dropped for the label alone.
+      { type: 'state', ids_seen: 1, matched: 1 },
+    ])
+  })
+
+  it('names a stale rule once enough deliveries have carried the field without the id', () => {
+    const counters = new LaneCounters(twoRules, 5)
+    for (let i = 0; i < 3; i += 1) {
+      counters.observe({ allow: false, unsatisfied: ['label'], fieldAbsent: [] })
+    }
+    const snapshot = counters.snapshot()
+    expect(snapshot.state).toBe('stale')
+    expect(snapshot.rule_signals).toEqual([
+      { type: 'label', ids_seen: 3, matched: 0 },
+      { type: 'state', ids_seen: 3, matched: 3 },
+    ])
+  })
+
+  it('reports an unsatisfiable combination when each rule matches but never together', () => {
+    const counters = new LaneCounters(twoRules, 5)
+    for (let i = 0; i < 3; i += 1) {
+      counters.observe({ allow: false, unsatisfied: ['label'], fieldAbsent: [] })
+      counters.observe({ allow: false, unsatisfied: ['state'], fieldAbsent: [] })
+    }
+    const snapshot = counters.snapshot()
+    expect(snapshot.state).toBe('unsatisfiable')
+    expect(snapshot.rule_signals).toEqual([
+      { type: 'label', ids_seen: 6, matched: 3 },
+      { type: 'state', ids_seen: 6, matched: 3 },
+    ])
+  })
+
+  it('does not flag a lane whose rules simply match rarely', () => {
+    const counters = new LaneCounters(twoRules, 5)
+    for (let i = 0; i < 3; i += 1) {
+      counters.observe({ allow: false, unsatisfied: ['label'], fieldAbsent: [] })
+      counters.observe({ allow: false, unsatisfied: ['state'], fieldAbsent: [] })
+    }
+    // Strict, but satisfiable: one delivery in six passes both rules.
+    counters.observe({ allow: true, unsatisfied: [], fieldAbsent: [] })
+    counters.recordForward(forwarded)
+    expect(counters.snapshot().state).toBe('ok')
+  })
+
+  it('a field that never appears is reported as field-absent, not as a stale rule', () => {
+    const counters = new LaneCounters({ ...twoRules, starveAfter: 2 }, 5)
+    counters.observe({ allow: false, unsatisfied: [], fieldAbsent: ['state'] })
+    counters.observe({ allow: false, unsatisfied: [], fieldAbsent: ['state'] })
+    const snapshot = counters.snapshot()
+    expect(snapshot.state).toBe('ok')
+    expect(snapshot.field_absent_drops).toBe(2)
+    expect(snapshot.rule_signals).toEqual([
+      { type: 'label', ids_seen: 2, matched: 2 },
+      { type: 'state', ids_seen: 0, matched: 0 },
+    ])
+  })
+
+  it('a lane with no rules is never flagged', () => {
+    const counters = new LaneCounters({ ...lane, rules: [], starveAfter: 1 }, 5)
+    counters.observe(allowed())
+    expect(counters.snapshot().state).toBe('ok')
+    expect(counters.snapshot().rule_signals).toEqual([])
+  })
+
+  it('degraded outranks a stale rule', () => {
+    const counters = new LaneCounters({ ...lane, starveAfter: 1 }, 1)
+    counters.observe({ allow: false, unsatisfied: ['label'], fieldAbsent: [] })
+    counters.recordForward(upstream500)
+    expect(counters.snapshot().state).toBe('degraded')
   })
 })

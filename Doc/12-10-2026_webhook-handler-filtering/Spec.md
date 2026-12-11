@@ -38,15 +38,15 @@ feature fills in.
 
 ## 2. Goals
 
-| #   | Goal |
-| --- | --- |
-| G1 | The operator decides which Plane activity earns an automation run, per lane, without touching the automation service. |
-| G2 | Several Plane ↔ OpenHands pairings can run side by side and stay independent: one lane's rules, credentials, or outage never change another lane's behaviour. |
-| G3 | A filtered-out delivery is visibly a deliberate drop — acknowledged to Plane, logged with its reason, and excluded from failure accounting. |
-| G4 | The existing single Plane → OpenHands pairing behaves exactly as it does today when its rule set is empty. |
-| G5 | Authenticity stays per lane and comes before any filtering decision: rules never decide whether to trust a delivery. |
-| G6 | A lane that is misconfigured, pointed at a destination that does not exist, or matching nothing is detectable from the health endpoint without reading logs. |
-| G7 | Reading the handler's logs alone answers, for one delivery: which lane handled it, which rules applied, and whether it was forwarded or dropped and why. |
+| #   | Goal                                                                                                                                                          |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | The operator decides which Plane activity earns an automation run, per lane, without touching the automation service.                                         |
+| G2  | Several Plane ↔ OpenHands pairings can run side by side and stay independent: one lane's rules, credentials, or outage never change another lane's behaviour. |
+| G3  | A filtered-out delivery is visibly a deliberate drop — acknowledged to Plane, logged with its reason, and excluded from failure accounting.                   |
+| G4  | The existing single Plane → OpenHands pairing behaves exactly as it does today when its rule set is empty.                                                    |
+| G5  | Authenticity stays per lane and comes before any filtering decision: rules never decide whether to trust a delivery.                                          |
+| G6  | A lane that is misconfigured, pointed at a destination that does not exist, or matching nothing is detectable from the health endpoint without reading logs.  |
+| G7  | Reading the handler's logs alone answers, for one delivery: which lane handled it, which rules applied, and whether it was forwarded or dropped and why.      |
 
 ---
 
@@ -71,12 +71,12 @@ feature fills in.
 
 ## 4. Users and Personas
 
-| Persona | Relationship | Needs | Permissions / responsibilities |
-| --- | --- | --- | --- |
-| Operator-developer (repo owner) | Declares lanes and their rules; deploys and diagnoses them | One file describing every pairing; per-lane outcomes readable without cross-referencing two systems | Owns the compose stack, the lanes file (including all 2N secrets), the N Plane webhooks, and the N OpenHands sources |
-| Automation agent (`Levon-Agent`) | Consumes only what its lane forwards | Receives Plane events in the shape its automation already understands; no runs for activity that was filtered out | No interaction with the handler |
-| Workspace members | Generate events that lanes may or may not forward | Unaffected day-to-day; no visible change in Plane | None |
-| Future lane administrator | Would add lanes at runtime | Not served yet — `AUTOAGENT-5` | Not present in this feature |
+| Persona                          | Relationship                                               | Needs                                                                                                             | Permissions / responsibilities                                                                                       |
+| -------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Operator-developer (repo owner)  | Declares lanes and their rules; deploys and diagnoses them | One file describing every pairing; per-lane outcomes readable without cross-referencing two systems               | Owns the compose stack, the lanes file (including all 2N secrets), the N Plane webhooks, and the N OpenHands sources |
+| Automation agent (`Levon-Agent`) | Consumes only what its lane forwards                       | Receives Plane events in the shape its automation already understands; no runs for activity that was filtered out | No interaction with the handler                                                                                      |
+| Workspace members                | Generate events that lanes may or may not forward          | Unaffected day-to-day; no visible change in Plane                                                                 | None                                                                                                                 |
+| Future lane administrator        | Would add lanes at runtime                                 | Not served yet — `AUTOAGENT-5`                                                                                    | Not present in this feature                                                                                          |
 
 ---
 
@@ -134,7 +134,7 @@ that rule as **stale** — its identifiers appear in none of the deliveries the 
 
 **J11 — Unsatisfiable combination.** Each rule in a lane matches sometimes, but no delivery
 has ever satisfied all of them together. The lane reports **unsatisfiable combination**. A
-lane that legitimately forwards almost nothing because its rules are strict is *not* flagged
+lane that legitimately forwards almost nothing because its rules are strict is _not_ flagged
 by either signal — both signals require evidence that a rule or combination can never match,
 not merely that it rarely does (§15, §16).
 
@@ -142,27 +142,27 @@ not merely that it rarely does (§15, §16).
 
 ## 6. Functional Requirements
 
-| ID | Requirement | Source |
-| --- | --- | --- |
-| FR-101 | The service is configured with one or more **lanes**, each declaring: a lane name, one inbound path, one Plane verification secret, one OpenHands destination, one OpenHands signing secret, and an ordered rule set. | intent §3 In-Scope; user decision D5 |
-| FR-102 | All lanes are declared in a single configuration file, loaded and fully validated at startup. Any invalid lane prevents startup with a message naming the lane and the field. No two lanes may declare the same OpenHands destination. | user decision D5, D13; Handler FR-011 |
-| FR-103 | Each lane is served at exactly one configured inbound path. A request to a path no lane serves gets `404`; a non-POST method gets `405`. | Handler FR-001; user decision D1 |
-| FR-104 | Authenticity is proven per lane, using only that lane's Plane secret. A delivery that fails verification at a lane's path is refused with `401` and is never forwarded to that lane's destination. | intent §4 Security; Handler FR-002 |
-| FR-105 | Rule evaluation happens after authenticity and parsing, and before forwarding. Rules never influence whether a delivery is trusted. | intent §4 Security; Handler FR-014 |
-| FR-106 | Three rule types exist: **label ids**, **state ids**, **actor ids**. Each rule holds a set of Plane identifiers and is satisfied when any one of them appears in the delivery's corresponding field. | ticket bullets; user decision D2b |
-| FR-107 | A lane's rule set is satisfied only when **every** configured rule is satisfied. A single unsatisfied rule drops the delivery. | user decision D2a |
-| FR-108 | A lane with no rules forwards every delivery it receives. | intent §3 In-Scope |
-| FR-109 | When a rule's corresponding field is absent or empty in the delivery, that rule is **not** satisfied and the delivery is dropped. | recommendation R6 (§21 R6) |
-| FR-110 | Rules are evaluated against the delivery's current values only. `previous_attributes` is never used for matching. | recommendation R7 (§21 R7) |
-| FR-111 | A dropped delivery is acknowledged to Plane with the same success status a forwarded delivery gets, so Plane's webhook integration is not marked failing. | intent §3 Deliberate drops; Handler FR-008 |
-| FR-112 | A dropped delivery is logged as a distinct outcome naming the lane and **every** unsatisfied rule type, and does not increment that lane's failure counter. | user decision D12; intent §3; Handler FR-009, FR-016 |
-| FR-113 | A forwarded delivery goes to that lane's OpenHands destination, re-encoded semantically, signed with that lane's OpenHands secret. | user decision D1; Handler FR-004, FR-006 |
-| FR-114 | Failure accounting is per lane: each lane keeps its own consecutive-failure counter and its own health entry. The overall status is degraded when any lane is degraded. | user decision D4 |
-| FR-115 | Every log line for a delivery names the lane that handled it. | intent §5 last criterion |
-| FR-116 | Two distinct starvation signals are reported, from counters the handler already holds: a **stale rule** — a rule whose identifiers appear in none of the lane's deliveries — and an **unsatisfiable combination** — every rule has matched at least once individually, but no delivery has ever satisfied all of them. | user decision D11 (b+c) |
-| FR-117 | Lanes are independent: no lane's rules, credentials, counters, or destination state affect another lane's outcome. | user decision D1/D6a |
-| FR-118 | An existing single-pairing configuration (today's environment variables, no lanes file) starts as one lane named `default` at today's path with an empty rule set, behaving exactly as before. | intent §4 Backward compatibility |
-| FR-119 | When a rule is not satisfied because the delivery does not carry the field that rule reads, the log names the missing field, distinguishing it from "field present, no value matched". Such drops are counted per lane. | user decision D10 |
+| ID     | Requirement                                                                                                                                                                                                                                                                                                            | Source                                               |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| FR-101 | The service is configured with one or more **lanes**, each declaring: a lane name, one inbound path, one Plane verification secret, one OpenHands destination, one OpenHands signing secret, and an ordered rule set.                                                                                                  | intent §3 In-Scope; user decision D5                 |
+| FR-102 | All lanes are declared in a single configuration file, loaded and fully validated at startup. Any invalid lane prevents startup with a message naming the lane and the field. No two lanes may declare the same OpenHands destination.                                                                                 | user decision D5, D13; Handler FR-011                |
+| FR-103 | Each lane is served at exactly one configured inbound path. A request to a path no lane serves gets `404`; a non-POST method gets `405`.                                                                                                                                                                               | Handler FR-001; user decision D1                     |
+| FR-104 | Authenticity is proven per lane, using only that lane's Plane secret. A delivery that fails verification at a lane's path is refused with `401` and is never forwarded to that lane's destination.                                                                                                                     | intent §4 Security; Handler FR-002                   |
+| FR-105 | Rule evaluation happens after authenticity and parsing, and before forwarding. Rules never influence whether a delivery is trusted.                                                                                                                                                                                    | intent §4 Security; Handler FR-014                   |
+| FR-106 | Three rule types exist: **label ids**, **state ids**, **actor ids**. Each rule holds a set of Plane identifiers and is satisfied when any one of them appears in the delivery's corresponding field.                                                                                                                   | ticket bullets; user decision D2b                    |
+| FR-107 | A lane's rule set is satisfied only when **every** configured rule is satisfied. A single unsatisfied rule drops the delivery.                                                                                                                                                                                         | user decision D2a                                    |
+| FR-108 | A lane with no rules forwards every delivery it receives.                                                                                                                                                                                                                                                              | intent §3 In-Scope                                   |
+| FR-109 | When a rule's corresponding field is absent or empty in the delivery, that rule is **not** satisfied and the delivery is dropped.                                                                                                                                                                                      | recommendation R6 (§21 R6)                           |
+| FR-110 | Rules are evaluated against the delivery's current values only. `previous_attributes` is never used for matching.                                                                                                                                                                                                      | recommendation R7 (§21 R7)                           |
+| FR-111 | A dropped delivery is acknowledged to Plane with the same success status a forwarded delivery gets, so Plane's webhook integration is not marked failing.                                                                                                                                                              | intent §3 Deliberate drops; Handler FR-008           |
+| FR-112 | A dropped delivery is logged as a distinct outcome naming the lane and **every** unsatisfied rule type, and does not increment that lane's failure counter.                                                                                                                                                            | user decision D12; intent §3; Handler FR-009, FR-016 |
+| FR-113 | A forwarded delivery goes to that lane's OpenHands destination, re-encoded semantically, signed with that lane's OpenHands secret.                                                                                                                                                                                     | user decision D1; Handler FR-004, FR-006             |
+| FR-114 | Failure accounting is per lane: each lane keeps its own consecutive-failure counter and its own health entry. The overall status is degraded when any lane is degraded.                                                                                                                                                | user decision D4                                     |
+| FR-115 | Every log line for a delivery names the lane that handled it.                                                                                                                                                                                                                                                          | intent §5 last criterion                             |
+| FR-116 | Two distinct starvation signals are reported, from counters the handler already holds: a **stale rule** — a rule whose identifiers appear in none of the lane's deliveries — and an **unsatisfiable combination** — every rule has matched at least once individually, but no delivery has ever satisfied all of them. | user decision D11 (b+c)                              |
+| FR-117 | Lanes are independent: no lane's rules, credentials, counters, or destination state affect another lane's outcome.                                                                                                                                                                                                     | user decision D1/D6a                                 |
+| FR-118 | An existing single-pairing configuration (today's environment variables, no lanes file) starts as one lane named `default` at today's path with an empty rule set, behaving exactly as before.                                                                                                                         | intent §4 Backward compatibility                     |
+| FR-119 | When a rule is not satisfied because the delivery does not carry the field that rule reads, the log names the missing field, distinguishing it from "field present, no value matched". Such drops are counted per lane.                                                                                                | user decision D10                                    |
 
 ---
 
@@ -172,15 +172,15 @@ not merely that it rarely does (§15, §16).
 
 The handler's per-delivery outcome vocabulary from `AUTOAGENT-2` is extended by one state.
 
-| Outcome | Meaning | Plane sees | Counted as failure? |
-| --- | --- | --- | --- |
-| `rejected(auth)` | Signature absent or invalid for that lane | `401` | Yes (unchanged, accepted risk carried from Handler §21) |
-| `rejected(body)` | Unparseable or wrong content type / over size cap | `400` / `413` | Yes (unchanged) |
-| `dropped(rule:<types>)` | **New.** Authentic delivery excluded by lane rules; `<types>` lists every unsatisfied rule type | success | **No** |
-| `dropped(rule:<type>;field-absent)` | The delivery does not carry the field that rule reads | success | **No** |
-| `forwarded` | Passed to that lane's OpenHands destination | success | No |
-| `dropped(upstream-status)` / `(upstream-timeout)` / `(upstream-unreachable)` | Forward attempt failed | success | Yes, per lane |
-| `dropped(internal)` | Handler's own fault | success | Yes, per lane |
+| Outcome                                                                      | Meaning                                                                                         | Plane sees    | Counted as failure?                                     |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------- |
+| `rejected(auth)`                                                             | Signature absent or invalid for that lane                                                       | `401`         | Yes (unchanged, accepted risk carried from Handler §21) |
+| `rejected(body)`                                                             | Unparseable or wrong content type / over size cap                                               | `400` / `413` | Yes (unchanged)                                         |
+| `dropped(rule:<types>)`                                                      | **New.** Authentic delivery excluded by lane rules; `<types>` lists every unsatisfied rule type | success       | **No**                                                  |
+| `dropped(rule:<type>;field-absent)`                                          | The delivery does not carry the field that rule reads                                           | success       | **No**                                                  |
+| `forwarded`                                                                  | Passed to that lane's OpenHands destination                                                     | success       | No                                                      |
+| `dropped(upstream-status)` / `(upstream-timeout)` / `(upstream-unreachable)` | Forward attempt failed                                                                          | success       | Yes, per lane                                           |
+| `dropped(internal)`                                                          | Handler's own fault                                                                             | success       | Yes, per lane                                           |
 
 ### 7.2 Decision order (pinned, unchanged from `AUTOAGENT-2`)
 
@@ -204,20 +204,20 @@ never calls Plane to ask what a ticket currently looks like.
 - **Every unsatisfied rule is named.** When several rules fail, the log lists all of them;
   the operator sees the whole reason, not the first one hit.
 - **Current values only.** For a label add/remove event (`entity_type: "issue_label"`, same
-  `event` value `workitem.updated`), the label set present in the delivery is the set *after*
+  `event` value `workitem.updated`), the label set present in the delivery is the set _after_
   the change.
 
 ### 7.4 Response contract per lane
 
-| Situation | Status | Body |
-| --- | --- | --- |
-| Unknown path | `404` | No lane detail beyond "not found" |
-| Non-POST | `405` | — |
-| Signature missing/invalid | `401` | — |
-| Bad content type / unparseable | `400` | — |
-| Over size cap | `413` | — |
-| Dropped by rule | success | Empty body; the log carries the reason |
-| Forwarded or upstream drop | success | Empty body |
+| Situation                      | Status  | Body                                   |
+| ------------------------------ | ------- | -------------------------------------- |
+| Unknown path                   | `404`   | No lane detail beyond "not found"      |
+| Non-POST                       | `405`   | —                                      |
+| Signature missing/invalid      | `401`   | —                                      |
+| Bad content type / unparseable | `400`   | —                                      |
+| Over size cap                  | `413`   | —                                      |
+| Dropped by rule                | success | Empty body; the log carries the reason |
+| Forwarded or upstream drop     | success | Empty body                             |
 
 ### 7.5 Timing, idempotency, ordering, reversibility
 
@@ -237,12 +237,12 @@ never calls Plane to ask what a ticket currently looks like.
 No storage is introduced. Everything below is in-memory, owned by configuration, and lives
 for the process lifetime.
 
-| Entity | Fields | Owner | Lifecycle | Sensitivity |
-| --- | --- | --- | --- | --- |
-| **Lane** | name, inbound path, Plane verification secret, OpenHands destination (org id + source), OpenHands signing secret, rule set | Operator (lanes file) | Created at startup; never mutated | **High** — holds two secrets |
-| **Rule** | type ∈ {label, state, actor}, set of Plane identifiers | Operator | Same as its lane | Low — identifiers are not secrets, but they live in a secret file |
-| **Lane counters** | deliveries seen, forwarded, dropped-by-rule-type, dropped-for-field-absent, per-rule id sightings, per-rule match counts, all-rules-satisfied count, consecutive forward failures | Handler | Per process start | Low |
-| **Delivery outcome record** | lane name, delivery id, event, work item id, `event_id`, outcome, rule type that stopped it, OpenHands `received`/`matched`/`runs_created` | Handler log | Append-only log line | Medium — identifiers and actor ids, not ticket bodies (body logging stays opt-in) |
+| Entity                      | Fields                                                                                                                                                                            | Owner                 | Lifecycle                         | Sensitivity                                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------------------------------- | --------------------------------------------------------------------------------- |
+| **Lane**                    | name, inbound path, Plane verification secret, OpenHands destination (org id + source), OpenHands signing secret, rule set                                                        | Operator (lanes file) | Created at startup; never mutated | **High** — holds two secrets                                                      |
+| **Rule**                    | type ∈ {label, state, actor}, set of Plane identifiers                                                                                                                            | Operator              | Same as its lane                  | Low — identifiers are not secrets, but they live in a secret file                 |
+| **Lane counters**           | deliveries seen, forwarded, dropped-by-rule-type, dropped-for-field-absent, per-rule id sightings, per-rule match counts, all-rules-satisfied count, consecutive forward failures | Handler               | Per process start                 | Low                                                                               |
+| **Delivery outcome record** | lane name, delivery id, event, work item id, `event_id`, outcome, rule type that stopped it, OpenHands `received`/`matched`/`runs_created`                                        | Handler log           | Append-only log line              | Medium — identifiers and actor ids, not ticket bodies (body logging stays opt-in) |
 
 Relationships: one lane → zero or more rules (at most one per type; multiple ids inside a
 rule). One lane → exactly one inbound path and exactly one OpenHands destination. One
@@ -260,13 +260,13 @@ excluded at the entry point.
 
 ## 9. Integrations and Dependencies
 
-| Dependency | What it provides | What this feature needs from it |
-| --- | --- | --- |
-| **Plane (self-hosted)** | Workspace-level webhooks; each has its own `url`, `scopes`, optional filters, and `secret_key`; `url` is unique within the workspace | One webhook **per lane**, each pointing at that lane's path, each with its own secret. Owner/admin rights required to create them. |
-| **OpenHands automation** | `POST /api/automation/v1/events/{org_id}/{source}`; a `custom_webhooks` row per `(source, org_id)` with its own secret; missing row → `404 Unknown webhook source` | One source row **per lane**, distinct `source` name per lane, its own signing secret, and `event_id_expr = event_id` + `event_key_expr = event` set on each row |
-| **Docker Compose** | Runs the handler beside both instances | Mount the lanes file read-only; keep the single container serving all lanes |
-| **Operator secret handling** | Two secrets per lane | The lanes file becomes secret material; backups and image layers must not carry it |
-| **Existing handler code** | `src/decision.ts:20` decision seam, `src/signature.ts`, `src/forwarder.ts`, failure tracking, health endpoint | Parameterised by lane rather than by global config |
+| Dependency                   | What it provides                                                                                                                                                   | What this feature needs from it                                                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Plane (self-hosted)**      | Workspace-level webhooks; each has its own `url`, `scopes`, optional filters, and `secret_key`; `url` is unique within the workspace                               | One webhook **per lane**, each pointing at that lane's path, each with its own secret. Owner/admin rights required to create them.                              |
+| **OpenHands automation**     | `POST /api/automation/v1/events/{org_id}/{source}`; a `custom_webhooks` row per `(source, org_id)` with its own secret; missing row → `404 Unknown webhook source` | One source row **per lane**, distinct `source` name per lane, its own signing secret, and `event_id_expr = event_id` + `event_key_expr = event` set on each row |
+| **Docker Compose**           | Runs the handler beside both instances                                                                                                                             | Mount the lanes file read-only; keep the single container serving all lanes                                                                                     |
+| **Operator secret handling** | Two secrets per lane                                                                                                                                               | The lanes file becomes secret material; backups and image layers must not carry it                                                                              |
+| **Existing handler code**    | `src/decision.ts:20` decision seam, `src/signature.ts`, `src/forwarder.ts`, failure tracking, health endpoint                                                      | Parameterised by lane rather than by global config                                                                                                              |
 
 No new external service, no new language runtime, no new API surface exposed to the network
 beyond additional inbound paths on the same listener.
@@ -308,13 +308,13 @@ health
 
 ## 11. Technology Recommendations
 
-| Concern | Recommended | Alternative | Why |
-| --- | --- | --- | --- |
-| Lane declaration format | **JSON file** (`LANES_FILE` env var pointing at it) | YAML (needs a parser dependency) · per-lane env vars (rejected by the requester) | The project is already JSON/TS; validation is straightforward; one artifact per lane set keeps a lane's parts from drifting apart |
-| Where filtering happens | **Handler rules** | Plane `rich_filters`/`pql_filters` · OpenHands trigger `filter` · OpenHands `admission_expr` | See below |
-| Rule matching | Exact identifier comparison over the delivery's own arrays | Name matching | Names are mutable and absent from the v2 payload |
-| Health shape | Overall `status` + `lanes[]` | Flat global status | The requester asked for per-lane information |
-| Starvation detection | Handler-held counters (per-rule match counts) | Querying Plane for whether an id still exists | The handler must answer from the delivery alone; a Plane query would add a dependency and a new failure mode |
+| Concern                 | Recommended                                                | Alternative                                                                                  | Why                                                                                                                               |
+| ----------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Lane declaration format | **JSON file** (`LANES_FILE` env var pointing at it)        | YAML (needs a parser dependency) · per-lane env vars (rejected by the requester)             | The project is already JSON/TS; validation is straightforward; one artifact per lane set keeps a lane's parts from drifting apart |
+| Where filtering happens | **Handler rules**                                          | Plane `rich_filters`/`pql_filters` · OpenHands trigger `filter` · OpenHands `admission_expr` | See below                                                                                                                         |
+| Rule matching           | Exact identifier comparison over the delivery's own arrays | Name matching                                                                                | Names are mutable and absent from the v2 payload                                                                                  |
+| Health shape            | Overall `status` + `lanes[]`                               | Flat global status                                                                           | The requester asked for per-lane information                                                                                      |
+| Starvation detection    | Handler-held counters (per-rule match counts)              | Querying Plane for whether an id still exists                                                | The handler must answer from the delivery alone; a Plane query would add a dependency and a new failure mode                      |
 
 **Why not Plane-side filters.** Plane can evaluate `rich_filters` (e.g.
 `{"label_ids__contains": "…"}`) or a PQL filter per webhook, and would simply not deliver
@@ -374,16 +374,16 @@ different destination and would drift from the handler's lane file.
 
 ## 14. Reliability and Failure Handling
 
-| Failure | Handler behaviour | Blast radius |
-| --- | --- | --- |
-| Lanes file missing, malformed, duplicate path, duplicate lane name, duplicate OpenHands destination, unknown rule type, malformed identifier | Service refuses to start, naming the lane and field | Whole service (fail fast; no partially serving lanes) |
-| Lane's OpenHands source row missing | OpenHands answers `404 Unknown webhook source`; outcome `dropped(upstream-status)`; that lane turns degraded | One lane |
-| OpenHands unreachable or slow | Bounded wait (default 5s), then `dropped(upstream-timeout/unreachable)` | One lane |
-| Rule references a deleted label or renamed state | That rule is reported **stale** once enough deliveries have been seen with none carrying the id | One lane |
-| Rule set is internally unsatisfiable | Lane reports **unsatisfiable combination**; each rule's own match count shows which rule is the blocker | One lane |
-| Delivery lacks a field a rule reads | Dropped with `field-absent` in the log and counted separately | One lane |
-| A delivery fails verification at a lane | `401`, that lane's failure counter moves | One lane |
-| One lane degraded while others are healthy | Overall status degraded; healthy lanes keep forwarding | One lane |
+| Failure                                                                                                                                      | Handler behaviour                                                                                            | Blast radius                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| Lanes file missing, malformed, duplicate path, duplicate lane name, duplicate OpenHands destination, unknown rule type, malformed identifier | Service refuses to start, naming the lane and field                                                          | Whole service (fail fast; no partially serving lanes) |
+| Lane's OpenHands source row missing                                                                                                          | OpenHands answers `404 Unknown webhook source`; outcome `dropped(upstream-status)`; that lane turns degraded | One lane                                              |
+| OpenHands unreachable or slow                                                                                                                | Bounded wait (default 5s), then `dropped(upstream-timeout/unreachable)`                                      | One lane                                              |
+| Rule references a deleted label or renamed state                                                                                             | That rule is reported **stale** once enough deliveries have been seen with none carrying the id              | One lane                                              |
+| Rule set is internally unsatisfiable                                                                                                         | Lane reports **unsatisfiable combination**; each rule's own match count shows which rule is the blocker      | One lane                                              |
+| Delivery lacks a field a rule reads                                                                                                          | Dropped with `field-absent` in the log and counted separately                                                | One lane                                              |
+| A delivery fails verification at a lane                                                                                                      | `401`, that lane's failure counter moves                                                                     | One lane                                              |
+| One lane degraded while others are healthy                                                                                                   | Overall status degraded; healthy lanes keep forwarding                                                       | One lane                                              |
 
 - A rule drop never counts toward any failure counter, so a heavily filtered lane never
   looks broken.
@@ -425,6 +425,7 @@ intent §4 "Self-contained decisions"). Overall `status` reflects outages only: 
 `stale` or `unsatisfiable` does not turn the whole service `degraded`, because the lane is doing
 exactly what it was configured to do — the configuration itself is the problem, and the lane entry
 is where the operator sees it.
+
 ```
 
 **Alerting** stays manual: the operator checks the health endpoint and watches Plane's
@@ -633,3 +634,4 @@ changing them is not necessary.
 
 Next step: `intent-to-spec` is complete for this feature. When you are ready to build, run
 the `writing-plans` skill against this file.
+```

@@ -3,7 +3,7 @@ import type { Lane } from './lanes.js'
 import type { RuleDecision } from './rules.js'
 import type { ForwardResult } from './forwarder.js'
 
-export type LaneState = 'ok' | 'degraded'
+export type LaneState = 'ok' | 'degraded' | 'stale' | 'unsatisfiable'
 
 export interface LaneSignals {
   name: string
@@ -12,8 +12,16 @@ export interface LaneSignals {
   forwarded: number
   dropped_by_rule: Record<RuleType, number>
   field_absent_drops: number
+  rule_signals: RuleSignal[]
   consecutive_forward_failures: number
   last_upstream_status: number | null
+}
+
+/** Per-rule evidence behind the starvation verdict (FR-116). */
+export interface RuleSignal {
+  type: RuleType
+  ids_seen: number
+  matched: number
 }
 
 const zeroCounts = (): Record<RuleType, number> => ({ label: 0, state: 0, actor: 0 })
@@ -68,6 +76,38 @@ export class LaneCounters {
       .length
   }
 
+  /**
+   * FR-116 signal 1: a rule whose ids appear in none of the deliveries that
+   * carried the field. A field that never appears at all is evidence of
+   * `field_absent_drops`, not of a stale rule, so a rule whose field was always
+   * absent is deliberately not called stale.
+   */
+  private staleRules(): RuleType[] {
+    if (this.seen < this.lane.starveAfter) return []
+    return this.lane.rules
+      .filter((rule) => this.matched[rule.type] === 0 && this.idsSeen[rule.type] > 0)
+      .map((rule) => rule.type)
+  }
+
+  /**
+   * FR-116 signal 2: every rule has matched at least once on its own, yet no
+   * delivery ever satisfied all of them. A lane whose rules merely match
+   * rarely is not flagged — each rule still has evidence it can match.
+   */
+  private unsatisfiable(): boolean {
+    if (this.lane.rules.length === 0 || this.allSatisfied > 0) return false
+    if (this.seen < this.lane.starveAfter) return false
+    return this.lane.rules.every((rule) => this.matched[rule.type] > 0)
+  }
+
+  /** `degraded` outranks the rule signals: an upstream fault is the louder one. */
+  private laneState(): LaneState {
+    if (this.failures >= this.threshold) return 'degraded'
+    if (this.staleRules().length > 0) return 'stale'
+    if (this.unsatisfiable()) return 'unsatisfiable'
+    return 'ok'
+  }
+
   recordForward(result: ForwardResult): void {
     if (result.outcome === 'forwarded') {
       this.forwarded += 1
@@ -87,11 +127,16 @@ export class LaneCounters {
   snapshot(): LaneSignals {
     return {
       name: this.lane.name,
-      state: this.failures >= this.threshold ? 'degraded' : 'ok',
+      state: this.laneState(),
       deliveries_seen: this.seen,
       forwarded: this.forwarded,
       dropped_by_rule: { ...this.droppedByRule },
       field_absent_drops: this.fieldAbsentDrops,
+      rule_signals: this.lane.rules.map((rule) => ({
+        type: rule.type,
+        ids_seen: this.idsSeen[rule.type],
+        matched: this.matched[rule.type],
+      })),
       consecutive_forward_failures: this.failures,
       last_upstream_status: this.lastStatus,
     }
