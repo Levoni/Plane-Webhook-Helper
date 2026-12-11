@@ -5207,6 +5207,16 @@ git commit -m "feat: wire the lane store, registry, catalog, and admin screen in
 
 ---
 
+> **Done.** Deviations:
+>
+> 1. **`main` returns `AppHandles | null`.** The plan's signature returned `void`, which leaves a bound listener and an open handle in every startup test. The test closes what `main` returns.
+> 2. **The startup line nests its payload under `config`** — `logger.startup(describeConfig(config))` emits `{ level, message: 'startup', config: {...} }`, so the assertions read `startup.config.adminPath`, `startup.config.laneStorePath`, `startup.config.catalog`.
+> 3. **`registry.snapshot()` returns `{ lanes, byPath }`**, not an array: the plan's `registry.snapshot().length` and `.map()` do not exist. The `lanes-loaded` count comes from `lanes.length` before `apply`.
+> 4. **`config.ts` requires a POSIX absolute `LANE_STORE_PATH`** (`value.startsWith('/')`, config.ts:184 — the deployment target is a Linux container). The test therefore spells the temp directory POSIX-style and joins with `/`, because `path.join` on Windows puts backslashes back in.
+> 5. **`PORT: '0'` is rejected** (`positiveInt`), so the tests bind an ephemeral port from a counter and close it.
+> 6. **Two tests added beyond the plan's three:** an invalid lane must name the lane (AC-217), and a bad environment must exit before anything is bound (§14).
+> 7. **Shutdown no longer calls `process.exit`.** It clears the refresh interval and awaits `app.close()`; the interval is `unref()`d, so the event loop drains and the process exits on its own. `process.exit` inside `main` is what made the exit path untestable.
+
 ## Task 15: Deployment — a volume for the store, environment for the new settings
 
 FR-202 (the store must survive a restart), §10 (the store is not committed and not baked into an image), Spec §17 (the volume must be writable under `read_only: true`).
