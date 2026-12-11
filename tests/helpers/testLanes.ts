@@ -15,13 +15,14 @@ export function testLane(
   openHandsUrl: string,
   rules: { type: RuleType; ids: string[] }[] = [],
   planeSecret: string = TEST_PLANE_SECRET,
+  openHandsSecret: string = TEST_OPENHANDS_SECRET,
 ): Lane {
   return {
     name,
     path,
     planeSecret,
     openHandsUrl,
-    openHandsSecret: TEST_OPENHANDS_SECRET,
+    openHandsSecret,
     rules: rules.map((rule) => ({ type: rule.type, ids: [...rule.ids] })),
     starveAfter: 3,
   }

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { SIGNATURE_HEADER, signBody } from '../src/signature.js'
+import { SIGNATURE_HEADER, signBody, verifyPlaneSignature } from '../src/signature.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
 import { GUNDLE_PATH, GUNDLE_URL, OPS_PATH, OPS_URL, testLane } from './helpers/testLanes.js'
 import { TEST_PLANE_SECRET } from './helpers/testConfig.js'
@@ -126,5 +126,62 @@ describe('two lanes, the shipped fixtures, one destination each', () => {
     const after = (await health(app)).lanes[0]
     expect(after.deliveries_seen).toBe(before)
     expect(after.guard.held['duplicate-event']).toBe(0)
+  })
+})
+
+// FR-111: a lane's OpenHands secret is its own. One shared secret would let a
+// delivery meant for one organisation be accepted by another lane's destination,
+// which is the whole point of per-lane credentials. The stub records the exact
+// bytes and headers, so the signature is checked against what was transmitted.
+describe('each lane signs its forward with its own OpenHands secret (FR-111)', () => {
+  const gundleOpenHandsSecret = 'gundle-openhands-secret-00000000000000'
+  const opsOpenHandsSecret = 'ops-openhands-secret-00000000000000000000'
+
+  let app: TwoLaneApp
+
+  beforeAll(() => {
+    app = buildTestApp({
+      lanes: [
+        testLane(
+          'gundle',
+          GUNDLE_PATH,
+          GUNDLE_URL,
+          [{ type: 'label', ids: [LABEL_ID] }],
+          TEST_PLANE_SECRET,
+          gundleOpenHandsSecret,
+        ),
+        testLane(
+          'ops',
+          OPS_PATH,
+          OPS_URL,
+          [{ type: 'state', ids: [STATE_ID] }],
+          TEST_PLANE_SECRET,
+          opsOpenHandsSecret,
+        ),
+      ],
+      upstreamByUrl: { [GUNDLE_URL]: UPSTREAM_OK, [OPS_URL]: UPSTREAM_OK },
+    })
+  })
+
+  afterAll(async () => {
+    await app.app.close()
+  })
+
+  it('signs the transmitted bytes with that lane secret, and no other (FR-111)', async () => {
+    await deliver(app, GUNDLE_PATH, labelBytes)
+    await deliver(app, OPS_PATH, issueBytes)
+
+    const sent = app.requests.filter((request) => request.headers[SIGNATURE_HEADER] !== undefined)
+    expect(sent.map((request) => request.url)).toEqual([GUNDLE_URL, OPS_URL])
+
+    for (const request of sent) {
+      const signature = request.headers[SIGNATURE_HEADER]
+      const ownSecret = request.url === GUNDLE_URL ? gundleOpenHandsSecret : opsOpenHandsSecret
+      const otherSecret = request.url === GUNDLE_URL ? opsOpenHandsSecret : gundleOpenHandsSecret
+      expect(signature).toMatch(/^[0-9a-f]{64}$/)
+      expect(verifyPlaneSignature(request.body, signature, ownSecret)).toBe(true)
+      // The other lane's credential must not verify this lane's forward.
+      expect(verifyPlaneSignature(request.body, signature, otherSecret)).toBe(false)
+    }
   })
 })

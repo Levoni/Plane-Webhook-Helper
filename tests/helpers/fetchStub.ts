@@ -75,7 +75,13 @@ export function stubFetchByUrl(responses: Record<string, StubOptions>) {
       headers: init.headers,
       body: Buffer.from(init.body),
     })
-    const options = responses[url] ?? {}
+    const options = responses[url]
+    if (options === undefined) {
+      // A lane pointed at a destination this test never declared would otherwise
+      // be answered with a silent 200, which is exactly the misrouting a two-lane
+      // test exists to catch.
+      throw new Error(`stubFetchByUrl: no upstream configured for ${url}`)
+    }
     if (options.error !== undefined) throw options.error
     if (options.delayMs !== undefined) await applyDelay(init, options.delayMs)
     return respondWith(options)
