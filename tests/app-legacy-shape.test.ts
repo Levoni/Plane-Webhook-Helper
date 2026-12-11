@@ -27,7 +27,12 @@ const SHIPPED_DELIVERY_KEYS = [
   'upstream_status',
   'work_item_id',
 ]
-const SHIPPED_HEALTH_KEYS = ['consecutive_forward_failures', 'guard', 'last_upstream_status', 'status']
+const SHIPPED_HEALTH_KEYS = [
+  'consecutive_forward_failures',
+  'guard',
+  'last_upstream_status',
+  'status',
+]
 const SHIPPED_GUARD_KEYS = ['evictions', 'forwarded', 'held']
 
 async function deliver(app: ReturnType<typeof buildTestApp>, path: string) {

@@ -58,6 +58,13 @@ interface DeliveryBase {
   received_at: string
 }
 
+/**
+ * FR-115: in a lanes deployment every line about a request that reached a lane
+ * names that lane, including the ingress rejections. The key is absent in the
+ * shipped single-lane deployment, which keeps the 13-key line intact.
+ */
+type DeliveryLine = DeliveryBase & { lane?: string }
+
 export function buildApp(deps: AppDeps): AppHandles {
   const tracker = deps.tracker ?? new FailureTracker(deps.config.failureThreshold)
   const now = deps.now ?? (() => new Date())
@@ -74,6 +81,10 @@ export function buildApp(deps: AppDeps): AppHandles {
   // Requests that passed signature verification. Anything that goes wrong after
   // that point is Plane's problem to answer with 2xx, never a 5xx (Spec §7).
   const authenticated = new WeakSet<FastifyRequest>()
+  // Which lane owns a request URL, for the lines the error handler writes before
+  // any lane handler ran. Legacy mode has no lane to name.
+  const laneName = (url: string): string | undefined =>
+    lanesMode ? laneForPath(lanes, url)?.lane.name : undefined
   const app = Fastify({
     logger: false,
     bodyLimit: deps.config.maxBodyBytes,
@@ -107,7 +118,7 @@ export function buildApp(deps: AppDeps): AppHandles {
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error.statusCode === 413) {
       deps.logger.delivery({
-        ...baseOf(request, now()),
+        ...baseOf(request, now(), laneName(request.url)),
         outcome: 'rejected(body)',
         reason: 'body-too-large',
         duration_ms: 0,
@@ -118,7 +129,7 @@ export function buildApp(deps: AppDeps): AppHandles {
     // webhook after five of them. Before authentication an unexpected throw is
     // a malformed request; after authentication the delivery was already
     // accepted, so it is logged as an internal drop and answered 202.
-    const base = baseOf(request, now())
+    const base = baseOf(request, now(), laneName(request.url))
     if (!authenticated.has(request)) {
       deps.logger.delivery({
         ...base,
@@ -167,7 +178,7 @@ function registerLane(
     method: ['GET', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     url: entry.lane.path,
     handler: async (request, reply) =>
-      rejectRequest(deps, request, reply, 405, 'method-not-allowed'),
+      rejectRequest(deps, request, reply, 405, 'method-not-allowed', entry.lane.name),
   })
   app.post(entry.lane.path, async (request, reply) =>
     handleDelivery(deps, tracker, entry, now, authenticated, request, reply),
@@ -219,7 +230,9 @@ async function handleDelivery(
   reply: FastifyReply,
 ) {
   const startedAt = now()
-  const base = baseOf(request, startedAt)
+  // The lane owns this route, so the ingress lines it writes name it. Legacy mode
+  // has no lane to name and keeps the shipped 13-key line.
+  const base = baseOf(request, startedAt, deps.lanes === undefined ? undefined : entry.lane.name)
 
   if (!isJsonContentType(header(request, 'content-type'))) {
     return rejectBody(deps, base, reply, startedAt, 415, 'unsupported-media-type')
@@ -245,12 +258,12 @@ async function acceptAndForward(
   tracker: FailureTracker,
   entry: LaneRuntime,
   now: () => Date,
-  base: DeliveryBase,
+  base: DeliveryLine,
   payload: Record<string, unknown>,
   reply: FastifyReply,
   startedAt: Date,
 ) {
-  const record = { ...base, ...deliveryIds(payload), ...laneField(deps, entry) }
+  const record = { ...base, ...deliveryIds(payload) }
   const warnings = payloadWarnings(deps, record, payload)
 
   // FR-113/FR-114: the rule step runs BEFORE the guard, so a delivery this lane
@@ -269,16 +282,10 @@ async function acceptAndForward(
   return forward(deps, tracker, entry, decision, record, warnings, payload, reply, now, startedAt)
 }
 
-/** Lane attribution is present only in lanes mode, so the shipped 13-key delivery
- * line (tests/e2e-fixture.test.ts:123-139) still holds in legacy mode. */
-function laneField(deps: AppDeps, entry: LaneRuntime): { lane?: string } {
-  return deps.lanes === undefined ? {} : { lane: entry.lane.name }
-}
-
 function dropByRule(
   deps: AppDeps,
   entry: LaneRuntime,
-  record: DeliveryBase & { lane?: string },
+  record: DeliveryLine,
   rule: RuleDecision,
   warnings: string[],
   payload: Record<string, unknown>,
@@ -303,7 +310,7 @@ function dropByRule(
 function dropByGuard(
   deps: AppDeps,
   entry: LaneRuntime,
-  record: DeliveryBase & { lane?: string },
+  record: DeliveryLine,
   decision: GuardDecision,
   warnings: string[],
   payload: Record<string, unknown>,
@@ -332,7 +339,7 @@ async function forward(
   tracker: FailureTracker,
   entry: LaneRuntime,
   decision: GuardDecision,
-  record: DeliveryBase & { lane?: string },
+  record: DeliveryLine,
   warnings: string[],
   payload: Record<string, unknown>,
   reply: FastifyReply,
@@ -367,7 +374,7 @@ async function forward(
 
 function payloadWarnings(
   deps: AppDeps,
-  record: DeliveryBase,
+  record: DeliveryLine,
   payload: Record<string, unknown>,
 ): string[] {
   const problem = eventIdProblem(payload)
@@ -375,13 +382,14 @@ function payloadWarnings(
   deps.logger.warn('payload-warning', {
     reason: problem,
     plane_delivery_id: record.plane_delivery_id,
+    ...(record.lane === undefined ? {} : { lane: record.lane }),
   })
   return [problem]
 }
 
 function rejectAuth(
   deps: AppDeps,
-  base: DeliveryBase,
+  base: DeliveryLine,
   reply: FastifyReply,
   startedAt: Date,
   reason: string,
@@ -392,7 +400,7 @@ function rejectAuth(
 
 function rejectBody(
   deps: AppDeps,
-  base: DeliveryBase,
+  base: DeliveryLine,
   reply: FastifyReply,
   startedAt: Date,
   code: number,
@@ -409,17 +417,19 @@ function rejectRequest(
   reply: FastifyReply,
   code: number,
   reason: string,
+  lane?: string,
 ) {
   deps.logger.warn('request-rejected', {
     reason,
     method: request.method,
     path: request.url,
     plane_delivery_id: header(request, 'x-plane-delivery'),
+    ...(lane === undefined ? {} : { lane }),
   })
   return reply.code(code).send({ error: reason })
 }
 
-function baseOf(request: FastifyRequest, startedAt: Date): DeliveryBase {
+function baseOf(request: FastifyRequest, startedAt: Date, lane?: string): DeliveryLine {
   return {
     plane_delivery_id: header(request, 'x-plane-delivery'),
     event: header(request, 'x-plane-event'),
@@ -428,6 +438,7 @@ function baseOf(request: FastifyRequest, startedAt: Date): DeliveryBase {
     work_item_id: null,
     project_id: null,
     received_at: startedAt.toISOString(),
+    ...(lane === undefined ? {} : { lane }),
   }
 }
 

@@ -8,6 +8,8 @@ import { TICKET_A, v2 } from './helpers/v2payload.js'
 
 const OTHER_LABEL = '11111111-1111-4111-8111-111111111111'
 const STATE_A = '22222222-2222-4222-8222-222222222222'
+const AGENT_ACTOR = '1658d4fd-883a-48d0-9772-2130945bc2c2'
+const OPS_PLANE_SECRET = 'ops-plane-secret-00000000000000'
 
 describe('lane ingress', () => {
   it('a lane whose label rule is unsatisfied answers 202 and forwards nothing (FR-113, FR-119)', async () => {
@@ -48,6 +50,17 @@ describe('lane ingress', () => {
       rules_unsatisfied: [],
       field_absent: ['state'],
     })
+
+    // FR-119: the count is per lane, so a health reader can tell "this rule's
+    // field never arrives on this org's deliveries" from "this rule never matches".
+    const health = (await app.app.inject({ method: 'GET', url: '/healthz' })).json() as {
+      lanes: {
+        field_absent_drops: number
+        rule_signals: { type: string; ids_seen: number; matched: number }[]
+      }[]
+    }
+    expect(health.lanes[0]?.field_absent_drops).toBe(1)
+    expect(health.lanes[0]?.rule_signals).toEqual([{ type: 'state', ids_seen: 0, matched: 0 }])
   })
 
   it('a rule-rejected delivery consumes no dedup slot (FR-110, Spec §9)', async () => {
@@ -108,20 +121,90 @@ describe('lane ingress', () => {
     ])
   })
 
-  it('a lane verifies its own plane secret (FR-117)', async () => {
+  it('a lane verifies its own plane secret (FR-104, FR-117)', async () => {
     const app = buildTestApp({
       lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL, [], 'gundle-plane-secret-0000000000')],
     })
     const response = await post(app.app, JSON.stringify(v2({ ticket: TICKET_A })), {
       path: GUNDLE_PATH,
-      secret: 'ops-plane-secret-00000000000000',
+      secret: OPS_PLANE_SECRET,
     })
     expect(response.statusCode).toBe(401)
     expect(response.json()).toEqual({ error: 'signature-mismatch' })
     expect(app.logger.deliveries[0]?.outcome).toBe('rejected(auth)')
+    // AC-7: an unverifiable delivery is refused before the rules and never reaches
+    // any destination, so a forged request cannot probe the OpenHands org.
+    expect(app.requests).toHaveLength(0)
   })
 
-  it('an unregistered path is a 404, not a lane (FR-120)', async () => {
+  it('a GET on a lane path is 405, not a lane miss (FR-103)', async () => {
+    const app = buildTestApp({ lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL)] })
+    const response = await app.app.inject({ method: 'GET', url: GUNDLE_PATH })
+    expect(response.statusCode).toBe(405)
+    expect(response.json()).toEqual({ error: 'method-not-allowed' })
+  })
+
+  // FR-115 / AC-11: an operator reading one log line must be able to say which
+  // lane it is about, even when the request never got past auth or the content
+  // type. The 404 for an unregistered path is the one line that cannot name a
+  // lane, because no lane owns that path.
+  it('every lanes-mode line about a lane request names the lane (FR-115, AC-11)', async () => {
+    const app = buildTestApp({ lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL)] })
+    await post(app.app, JSON.stringify(v2({ ticket: TICKET_A })), {
+      path: GUNDLE_PATH,
+      secret: OPS_PLANE_SECRET,
+    })
+    await post(app.app, 'plain text', {
+      path: GUNDLE_PATH,
+      headers: { 'content-type': 'text/plain' },
+    })
+    await post(app.app, '{ not json', { path: GUNDLE_PATH })
+    await app.app.inject({ method: 'GET', url: GUNDLE_PATH })
+
+    const [authLine, mediaLine, parseLine] = app.logger.deliveries
+    expect(authLine).toMatchObject({
+      lane: 'gundle',
+      outcome: 'rejected(auth)',
+      reason: 'signature-mismatch',
+    })
+    expect(mediaLine).toMatchObject({
+      lane: 'gundle',
+      outcome: 'rejected(body)',
+      reason: 'unsupported-media-type',
+    })
+    expect(parseLine).toMatchObject({ lane: 'gundle', outcome: 'rejected(body)' })
+    const warnLine = app.logger.warnLines[app.logger.warnLines.length - 1]
+    expect(warnLine).toMatchObject({
+      lane: 'gundle',
+      path: GUNDLE_PATH,
+      reason: 'method-not-allowed',
+    })
+  })
+
+  // FR-112 / AC-2: naming one unsatisfied rule is not enough — the operator has
+  // to know every rule the delivery failed, or they fix one and still see nothing.
+  it('a lane with two unsatisfied rules names both (FR-112, AC-2)', async () => {
+    const app = buildTestApp({
+      lanes: [
+        testLane('gundle', GUNDLE_PATH, GUNDLE_URL, [
+          { type: 'label', ids: [OTHER_LABEL] },
+          { type: 'actor', ids: [AGENT_ACTOR] },
+        ]),
+      ],
+    })
+    await post(app.app, JSON.stringify(v2({ ticket: TICKET_A })), { path: GUNDLE_PATH })
+
+    const [line] = app.logger.deliveries
+    expect(line).toMatchObject({
+      outcome: 'dropped(rule)',
+      reason: 'rule-unsatisfied',
+      rules_unsatisfied: ['label', 'actor'],
+      field_absent: [],
+      lane: 'gundle',
+    })
+  })
+
+  it('an unregistered path is a 404, not a lane (FR-103)', async () => {
     const app = buildTestApp({ lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL)] })
     const response = await post(app.app, JSON.stringify(v2({})), { path: '/plane/nope' })
     expect(response.statusCode).toBe(404)
