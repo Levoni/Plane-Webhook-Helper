@@ -216,7 +216,10 @@ const UNIQUE: {
 
 function destinationKey(url: string): string {
   const parsed = new URL(url)
-  return `${parsed.origin.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}`
+  // decodeURI, not the raw pathname: `/events/org/a` and `/events/org/%61` are
+  // one endpoint once the request is decoded, so they must collide here. decodeURI
+  // never throws on a stray escape, unlike decodeURIComponent.
+  return `${parsed.origin.toLowerCase()}${decodeURI(parsed.pathname).replace(/\/+$/, '')}`
 }
 
 function assertUniqueness(lanes: Lane[]): void {

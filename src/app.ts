@@ -161,7 +161,14 @@ function laneRuntime(lane: Lane, deps: AppDeps, now: () => Date, lanesMode: bool
   const injected = lanesMode ? undefined : deps.guard
   return {
     lane,
-    guard: injected ?? new DeliveryGuard(configFor(lane, deps.config), now, deps.logger),
+    guard:
+      injected ??
+      new DeliveryGuard(
+        configFor(lane, deps.config),
+        now,
+        deps.logger,
+        lanesMode ? lane.name : undefined,
+      ),
     counters: new LaneCounters(lane, deps.config.failureThreshold),
   }
 }
@@ -178,7 +185,17 @@ function registerLane(
     method: ['GET', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     url: entry.lane.path,
     handler: async (request, reply) =>
-      rejectRequest(deps, request, reply, 405, 'method-not-allowed', entry.lane.name),
+      // FR-118: the legacy deployment registers its default lane through this
+      // same function, and its shipped request-rejected line has no lane key —
+      // only a real lanes deployment may name one.
+      rejectRequest(
+        deps,
+        request,
+        reply,
+        405,
+        'method-not-allowed',
+        deps.lanes === undefined ? undefined : entry.lane.name,
+      ),
   })
   app.post(entry.lane.path, async (request, reply) =>
     handleDelivery(deps, tracker, entry, now, authenticated, request, reply),

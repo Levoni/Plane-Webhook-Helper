@@ -134,6 +134,11 @@ describe('parseLanes', () => {
       '/api/automation/v1/events/org-1/shared',
       '/api/automation/v1/events/org-1/shared',
     ],
+    [
+      'percent-encoding',
+      '/api/automation/v1/events/org-1/shared',
+      '/api/automation/v1/events/org-1/sh%61red',
+    ],
   ])('treats %s as one OpenHands destination', (_label, left, right) => {
     const raw = JSON.stringify({
       lanes: [

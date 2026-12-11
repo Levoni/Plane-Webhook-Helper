@@ -135,6 +135,10 @@ export class DeliveryGuard implements Guard {
     private readonly config: HandlerConfig,
     private readonly now: () => Date = () => new Date(),
     private readonly logger: Logger = silentLogger,
+    /** Set in a lanes deployment so an operator can tell WHICH lane is losing
+     * dedup state — each lane owns a guard, and cap thrashing is per lane.
+     */
+    private readonly laneLabel?: string,
   ) {
     this.suppressed = new Set(config.suppressedAccountIds)
   }
@@ -201,6 +205,7 @@ export class DeliveryGuard implements Guard {
     this.logger.warn('guard-eviction', {
       evicted_count: victims.length,
       cap: this.config.guardMaxEntries,
+      ...(this.laneLabel === undefined ? {} : { lane: this.laneLabel }),
     })
   }
 

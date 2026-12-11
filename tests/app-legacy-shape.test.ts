@@ -65,6 +65,25 @@ describe('FR-118: a single-lane deployment reports exactly what it did before', 
     await app.app.close()
   })
 
+  it('the request-rejected line keeps its shipped keys and gains no lane (FR-118)', async () => {
+    // The legacy deployment registers its default lane through the same code path,
+    // so naming a lane there would change a line operators have always read.
+    const app = buildTestApp({ upstream: { status: 200, body: '{}' } })
+    await app.app.inject({ method: 'GET', url: '/plane' })
+    const line = app.logger.warnLines[0]
+    if (!line) throw new Error('no request-rejected line')
+    expect(Object.keys(line).sort()).toEqual([
+      'level',
+      'message',
+      'method',
+      'path',
+      'plane_delivery_id',
+      'reason',
+    ])
+    expect(line.lane).toBeUndefined()
+    await app.app.close()
+  })
+
   it('the health body carries the shipped 4 keys and the guard its shipped 3', async () => {
     const app = buildTestApp({ upstream: { status: 200, body: '{"received":true}' } })
     await deliver(app, '/plane')

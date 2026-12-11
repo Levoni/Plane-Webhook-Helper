@@ -215,15 +215,16 @@ never calls Plane to ask what a ticket currently looks like.
 
 ### 7.4 Response contract per lane
 
-| Situation                      | Status  | Body                                   |
-| ------------------------------ | ------- | -------------------------------------- |
-| Unknown path                   | `404`   | No lane detail beyond "not found"      |
-| Non-POST                       | `405`   | —                                      |
-| Signature missing/invalid      | `401`   | —                                      |
-| Bad content type / unparseable | `400`   | —                                      |
-| Over size cap                  | `413`   | —                                      |
-| Dropped by rule                | success | Empty body; the log carries the reason |
-| Forwarded or upstream drop     | success | Empty body                             |
+| Situation                           | Status  | Body                                   |
+| ----------------------------------- | ------- | -------------------------------------- |
+| Unknown path                        | `404`   | No lane detail beyond "not found"      |
+| Non-POST                            | `405`   | —                                      |
+| Signature missing/invalid           | `401`   | —                                      |
+| Content type not `application/json` | `415`   | — (unchanged from the shipped handler) |
+| Body unparseable                    | `400`   | —                                      |
+| Over size cap                       | `413`   | —                                      |
+| Dropped by rule                     | success | Empty body; the log carries the reason |
+| Forwarded or upstream drop          | success | Empty body                             |
 
 ### 7.5 Timing, idempotency, ordering, reversibility
 
@@ -292,8 +293,8 @@ listener
 health
   └─ aggregate: status = degraded if any lane degraded
      lanes[] = { name, state: ok|degraded|stale|unsatisfiable,
-                 seen, forwarded, droppedByRule, fieldAbsentDrops,
-                 ruleSignals[], consecutiveFailures }
+                 deliveries_seen, forwarded, dropped_by_rule, field_absent_drops,
+                 rule_signals[], consecutive_forward_failures }
 ```
 
 - **Ingress** becomes a path→lane table instead of one configured path. The lookup is exact
@@ -419,15 +420,18 @@ field that reveals it.
 
 ```
 { status: "ok" | "degraded",
+  consecutive_forward_failures, last_upstream_status, guard: { forwarded, held, evictions },
   lanes: [ { name, state: "ok" | "degraded" | "stale" | "unsatisfiable",
-             deliveriesSeen, forwarded,
-             droppedByRule: { label, state, actor },
-             fieldAbsentDrops,
-             ruleSignals: [ { type, idsSeen, matched } ],
-             consecutiveFailures } ] }
+             deliveries_seen, forwarded,
+             dropped_by_rule: { label, state, actor },
+             field_absent_drops,
+             rule_signals: [ { type, ids_seen, matched } ],
+             consecutive_forward_failures, last_upstream_status, guard: {…} } ] }
 ```
 
-`ruleSignals[].idsSeen == 0` is the stale-rule evidence; `matched > 0` for every rule while
+The top-level keys keep their shipped, process-wide meaning (FR-118); `lanes[]` is additive. Key names are snake_case because they are log/health fields, not code identifiers.
+
+`rule_signals[].ids_seen == 0` is the stale-rule evidence; `matched > 0` for every rule while
 the lane's all-rules-satisfied count stays at zero is the unsatisfiable-combination evidence.
 Neither signal is a Plane query — both come from counters the handler already holds (FR-116,
 intent §4 "Self-contained decisions"). Overall `status` reflects outages only: a lane reporting

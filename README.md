@@ -67,7 +67,8 @@ stops startup with a message naming the setting.
 
 A **lane** is one Plane-to-OpenHands pairing: an inbound path, the Plane secret
 that verifies deliveries on that path, an OpenHands events URL, the secret used
-to re-sign the forward, and an ordered rule set. Declare them in a JSON file
+to re-sign the forward, and a rule set (declaration order is presentation only —
+rules are ANDed across types and ORed within one). Declare them in a JSON file
 named by `LANES_FILE` (shape in `.env.example`). Without that variable the
 service is the single pairing above, unchanged: one lane named `default` at
 `WEBHOOK_PATH` with an empty rule set.
@@ -85,13 +86,25 @@ Validation happens at startup, and the message names the lane and the field:
 
 - `name`, `path` and `openhandsUrl` must each be unique across lanes — two
   lanes sharing one OpenHands destination would silently collapse, because
-  OpenHands deduplicates on `(org_id, source, provider_event_id)`.
-- `path` must start with `/` and must not equal `HEALTH_PATH`.
+  OpenHands deduplicates on `(org_id, source, provider_event_id)`. Destination
+  equality is judged after normalising host case, a trailing slash and percent-
+  encoding, so `/events/org/x` and `/events/org/X/` are one destination.
+- `path` must start with `/` and must not equal `HEALTH_PATH`. It is also a Fastify
+  route pattern, so it must be a literal path: segments of letters, digits and
+  `-._~` only (`:name`, `*`, `?`, `{}`, `()` would match paths no lane declared),
+  and `.`/`..` segments are refused because Fastify normalises the request path,
+  which leaves the lane unreachable at every spelling.
+- Unknown keys in a lane record are refused. A misspelled `rules` key would leave
+  the lane with no rules, and a lane with no rules forwards everything.
 - `planeSecret` and `openHandsSecret` must be at least 16 characters.
 - `openhandsUrl` must be an absolute `http`/`https` URL whose path contains
   `/events/`.
 - at most one rule per type (`label`, `state`, `actor`), each with a non-empty
   array of Plane UUIDs.
+- `starveAfter` is an optional per-lane integer (default 20): the number of
+  deliveries the lane must see before a rule that matched none of them is reported
+  `stale`. Set it low on a quiet lane to get the warning sooner; it must be a
+  positive integer.
 
 Each lane keeps its own dedup guard, quiet window, and counters, so one lane's
 broken upstream cannot degrade another lane's counters or consume another lane's
