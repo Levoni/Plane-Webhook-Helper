@@ -253,10 +253,14 @@ describe('configFor', () => {
     const derived = configFor(lane, base)
 
     expect(derived.openHandsUrl).toBe(GUNDLE_URL)
-    expect(derived.planeSecret).toBe(base.planeSecret)
+    expect(derived.planeSecret).toBe(lane.planeSecret)
+    expect(derived.openHandsSecret).toBe(lane.openHandsSecret)
     expect(derived.failureThreshold).toBe(base.failureThreshold)
-    expect(derived.webhookPath).toBe(base.webhookPath)
-    expect(Object.keys(derived).sort()).toEqual(Object.keys(base).sort())
+    expect(derived.healthPath).toBe(base.healthPath)
+    // A LaneConfig is the process bounds plus exactly that lane's three fields.
+    expect(Object.keys(derived).sort()).toEqual(
+      [...Object.keys(base), 'openHandsUrl', 'planeSecret', 'openHandsSecret'].sort(),
+    )
   })
 
   it('gives a lane with its own secrets a config that carries them', () => {

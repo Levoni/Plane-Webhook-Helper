@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-import type { HandlerConfig } from './config.js'
+import type { HandlerConfig, LaneConfig } from './config.js'
 import { ConfigError } from './config.js'
 import { pathRuleFailure } from './literal-path.js'
 
@@ -247,7 +247,7 @@ export function defaultLane(config: HandlerConfig): Lane {
  * The config a lane forwards and guards with: the process-wide bounds, with that
  * lane's destination and secrets substituted. FR-118 — src/forwarder.ts is unchanged.
  */
-export function configFor(lane: Lane, config: HandlerConfig): HandlerConfig {
+export function configFor(lane: Lane, config: HandlerConfig): LaneConfig {
   return {
     ...config,
     openHandsUrl: lane.openHandsUrl,

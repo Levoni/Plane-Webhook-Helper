@@ -7,7 +7,8 @@ import { signBody } from '../src/signature.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
 import { withEventId } from './helpers/delivery.js'
 import { emptyGuardSnapshot } from './helpers/guardSnapshot.js'
-import { TEST_PLANE_SECRET, testConfig } from './helpers/testConfig.js'
+import { TEST_PLANE_SECRET, TEST_UPSTREAM_URL, testConfig } from './helpers/testConfig.js'
+import { testLane } from './helpers/testLanes.js'
 
 async function fixture(name: string): Promise<Buffer> {
   return readFile(new URL(`./fixtures/${name}`, import.meta.url))
@@ -294,8 +295,11 @@ describe('AC-012: a restart loses nothing but the counter', () => {
 describe('config overrides', () => {
   it('honours a custom webhook and health path', async () => {
     const body = await fixture('plane-v2-delivery.json')
-    const config = testConfig({ webhookPath: '/hooks/plane', healthPath: '/status' })
-    const app = buildTestApp({ config })
+    const config = testConfig({ healthPath: '/status' })
+    const app = buildTestApp({
+      config,
+      lanes: [testLane('custom', '/hooks/plane', TEST_UPSTREAM_URL)],
+    })
     const response = await app.app.inject({
       method: 'POST',
       url: '/hooks/plane',

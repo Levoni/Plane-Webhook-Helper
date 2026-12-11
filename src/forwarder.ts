@@ -1,4 +1,4 @@
-import type { HandlerConfig } from './config.js'
+import type { LaneConfig } from './config.js'
 import { SIGNATURE_HEADER, signBody } from './signature.js'
 
 export type ForwardOutcome =
@@ -65,7 +65,7 @@ export interface UpstreamResponse {
 
 export function buildOutbound(
   payload: unknown,
-  config: HandlerConfig,
+  config: LaneConfig,
 ): { body: Buffer; headers: Record<string, string> } {
   // Serialize ONCE. The buffer signed here is the buffer sent, so the signature
   // always covers the transmitted bytes (Spec §12 "outbound integrity").
@@ -82,7 +82,7 @@ export function buildOutbound(
 
 export async function forwardPayload(
   payload: unknown,
-  config: HandlerConfig,
+  config: LaneConfig,
   fetchImpl: FetchLike,
 ): Promise<ForwardResult> {
   const built = buildOutboundSafe(payload, config)
@@ -125,7 +125,7 @@ export async function forwardPayload(
  */
 function buildOutboundSafe(
   payload: unknown,
-  config: HandlerConfig,
+  config: LaneConfig,
 ): { body: Buffer; headers: Record<string, string> } | null {
   try {
     return buildOutbound(payload, config)
@@ -139,7 +139,7 @@ type SendResult =
   | { kind: 'error'; result: Omit<TimeoutOrUnreachable, 'bodyBytes'> }
 
 async function send(
-  config: HandlerConfig,
+  config: LaneConfig,
   fetchImpl: FetchLike,
   headers: Record<string, string>,
   body: Buffer,

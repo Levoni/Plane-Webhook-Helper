@@ -6,6 +6,7 @@ import { buildApp } from '../src/app.js'
 import { captureLogger } from './helpers/captureLogger.js'
 import { stubFetch } from './helpers/fetchStub.js'
 import { testConfig } from './helpers/testConfig.js'
+import { DEFAULT_LANE_PATH, defaultTestLane } from './helpers/testLanes.js'
 
 const CHUNK_BYTES = 65536
 const MAX_CHUNKS = 2
@@ -87,12 +88,17 @@ describe('AC-005b: an oversized chunked body is refused without reading the whol
     const config = testConfig({ maxBodyBytes: 1024 })
     const logger = captureLogger()
     const { fetchImpl, requests } = stubFetch()
-    const { app } = buildApp({ config, logger: logger.logger, fetchImpl })
+    const { app } = buildApp({
+      config,
+      logger: logger.logger,
+      fetchImpl,
+      lanes: [defaultTestLane()],
+    })
     await app.listen({ port: 0, host: '127.0.0.1' })
     const address = app.server.address()
     if (address === null || typeof address === 'string') throw new Error('expected a TCP port')
 
-    const result = await probeEarlyReject(address.port, config.webhookPath)
+    const result = await probeEarlyReject(address.port, DEFAULT_LANE_PATH)
     await app.close()
 
     expect(result.statusCode).toBe(413)

@@ -5,6 +5,7 @@ import type { Lane } from '../../src/lanes.js'
 import { captureLogger, type Captured } from './captureLogger.js'
 import { stubFetch, stubFetchByUrl, type CapturedRequest, type StubOptions } from './fetchStub.js'
 import { testConfig } from './testConfig.js'
+import { defaultTestLane } from './testLanes.js'
 
 export interface TestApp extends AppHandles {
   logger: Captured
@@ -35,9 +36,11 @@ export function buildTestApp(
     config,
     logger: logger.logger,
     fetchImpl,
+    // FR-205: the config no longer carries a path or secrets, so a test app always
+    // names its lanes. The default is the single lane the shipped fixtures used.
+    lanes: options.lanes ?? [defaultTestLane()],
     ...(options.guard ? { guard: options.guard } : {}),
     ...(options.now ? { now: options.now } : {}),
-    ...(options.lanes ? { lanes: options.lanes } : {}),
   })
   return { ...handles, logger, requests, config }
 }
