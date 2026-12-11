@@ -1,8 +1,10 @@
 import { buildApp } from './app.js'
 import { describeConfig, loadConfig } from './config.js'
 import { createFetchAdapter } from './fetch-adapter.js'
+import { LaneRegistry } from './lane-registry.js'
 import { LaneStore } from './lane-store.js'
 import { describeLane } from './lanes.js'
+import { DriftTracker } from './lane-status.js'
 import { createLogger } from './logging.js'
 
 function main(): void {
@@ -23,11 +25,23 @@ function main(): void {
   const lanes = store.load()
   logger.info('lanes-loaded', { count: lanes.length, lanes: lanes.map(describeLane) })
 
+  // One clock for the whole pipeline: the guard's quiet-window arithmetic and the
+  // log timestamps have to agree.
+  const now = () => new Date()
+  // Task 14 replaces this reader with the real PlaneCatalog. Until then no
+  // catalog has ever been read, so a lane with conditions reports `unverified` and
+  // keeps forwarding — the documented behaviour for an unread catalog (§7.1, A3).
+  const registry = new LaneRegistry({ config, logger, now }, new DriftTracker(), {
+    current: () => null,
+  })
+  registry.apply(lanes)
+
   const { app, tracker } = buildApp({
     config,
     logger,
     fetchImpl: createFetchAdapter(),
-    lanes,
+    now,
+    registry,
   })
 
   app

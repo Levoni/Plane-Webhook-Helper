@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import { signBody } from '../src/signature.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
 import { withEventId } from './helpers/delivery.js'
-import { emptyGuardSnapshot } from './helpers/guardSnapshot.js'
 import { TEST_PLANE_SECRET, TEST_UPSTREAM_URL, testConfig } from './helpers/testConfig.js'
 import { testLane } from './helpers/testLanes.js'
 
@@ -257,16 +256,14 @@ describe('FR-118: the guard seam', () => {
     const body = await fixture('plane-v2-delivery.json')
     const app = buildTestApp()
     // There is no injected guard any more (FR-205): the app builds one per lane, so
-    // the test replaces the lane's own guard to force a hold.
-    app.lanes[0]!.guard = {
-      evaluate: () => ({
-        outcome: 'hold',
-        reason: 'actor-suppressed',
-        commit: () => {},
-        retract: () => {},
-      }),
-      snapshot: emptyGuardSnapshot,
-    }
+    // the test replaces the evaluate method on the lane's own guard instance — the
+    // live entry and every snapshot entry share that object.
+    app.registry.snapshot().lanes[0]!.guard.evaluate = () => ({
+      outcome: 'hold',
+      reason: 'actor-suppressed',
+      commit: () => {},
+      retract: () => {},
+    })
     const response = await postDelivery(app, body)
     expect(response.statusCode).toBe(202)
     expect(response.json()).toEqual({ accepted: true })

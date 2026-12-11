@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest'
 import { loadConfig } from '../src/config.js'
 import { signBody } from '../src/signature.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
-import { emptyGuardSnapshot } from './helpers/guardSnapshot.js'
 import { TEST_PLANE_SECRET, testConfig } from './helpers/testConfig.js'
 
 async function fixture(): Promise<Buffer> {
@@ -106,12 +105,10 @@ describe('an internal fault never reaches Plane as 5xx', () => {
     const body = await fixture()
     const app = buildTestApp()
     // FR-205 removes the legacy deployment and with it the injected guard: the app
-    // builds one guard per lane, so the fault is forced on the lane's own guard.
-    app.lanes[0]!.guard = {
-      evaluate: () => {
-        throw new Error('guard exploded')
-      },
-      snapshot: emptyGuardSnapshot,
+    // builds one guard per lane, so the fault is forced on the lane's own guard
+    // instance, which every snapshot entry shares.
+    app.registry.snapshot().lanes[0]!.guard.evaluate = () => {
+      throw new Error('guard exploded')
     }
     const response = await post(app, body, signBody(body, TEST_PLANE_SECRET))
     expect(response.statusCode).toBe(202)

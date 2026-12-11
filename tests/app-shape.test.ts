@@ -108,6 +108,11 @@ describe('FR-115 / FR-205: one delivery line and one health body, because there 
     expect(lane.name).toBe('gundle')
     // Which OpenHands the lane actually points at, so a mis-pointed lane is visible.
     expect(lane.openhands_host).toBe('upstream.test')
+    // FR-231 and §7.1: `status` is a second verdict next to `state`, and it answers
+    // a different question. This lane has no conditions, so there is nothing to
+    // verify; a lane with conditions and no catalog read reports `unverified`.
+    expect(lane.status).toBe('ok')
+    expect(lane.unresolved_conditions).toEqual([])
     expect(Object.keys(lane).sort()).toEqual([
       'consecutive_forward_failures',
       'deliveries_seen',
@@ -120,6 +125,8 @@ describe('FR-115 / FR-205: one delivery line and one health body, because there 
       'openhands_host',
       'rule_signals',
       'state',
+      'status',
+      'unresolved_conditions',
     ])
     await app.app.close()
   })

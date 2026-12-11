@@ -7,6 +7,7 @@ import { captureLogger } from './helpers/captureLogger.js'
 import { stubFetch } from './helpers/fetchStub.js'
 import { testConfig } from './helpers/testConfig.js'
 import { DEFAULT_LANE_PATH, defaultTestLane } from './helpers/testLanes.js'
+import { testRegistry } from './helpers/testRegistry.js'
 
 const CHUNK_BYTES = 65536
 const MAX_CHUNKS = 2
@@ -92,7 +93,7 @@ describe('AC-005b: an oversized chunked body is refused without reading the whol
       config,
       logger: logger.logger,
       fetchImpl,
-      lanes: [defaultTestLane()],
+      registry: testRegistry([defaultTestLane()], config, logger.logger),
     })
     await app.listen({ port: 0, host: '127.0.0.1' })
     const address = app.server.address()

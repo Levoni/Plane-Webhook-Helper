@@ -2064,8 +2064,8 @@ FR-222 (atomic swap), FR-226 (guard and dedup state stays in memory), FR-233 (id
 
 > **Done.** Deviations and plan bugs:
 >
-> - **The plan's G5 test contradicted its own AC-213 test.** It asserted runtime-object identity (`expect(registry.resolve(OPS_PATH)).toBe(before)`) for a lane that was *edited* in the second `apply`, while the AC-213 test requires the entry object to be replaced wholesale so an in-flight request keeps the old snapshot. Rewritten to assert what actually has to survive an edit: `guard` and `counters` object identity, for both the untouched lane and the edited one.
-> - Added `DriftTracker.peek()` — the same verdict without advancing or clearing a count — and the registry publishes through it on `apply`/`remove`. A lane **save is not a catalog refresh**, and FR-217 counts consecutive *refreshes*: with the plan's single counting path, saving a lane four times would have marked it `needs-attention` with no refresh in between. `applyStatuses()` is the counting path, called once per catalog refresh.
+> - **The plan's G5 test contradicted its own AC-213 test.** It asserted runtime-object identity (`expect(registry.resolve(OPS_PATH)).toBe(before)`) for a lane that was _edited_ in the second `apply`, while the AC-213 test requires the entry object to be replaced wholesale so an in-flight request keeps the old snapshot. Rewritten to assert what actually has to survive an edit: `guard` and `counters` object identity, for both the untouched lane and the edited one.
+> - Added `DriftTracker.peek()` — the same verdict without advancing or clearing a count — and the registry publishes through it on `apply`/`remove`. A lane **save is not a catalog refresh**, and FR-217 counts consecutive _refreshes_: with the plan's single counting path, saving a lane four times would have marked it `needs-attention` with no refresh in between. `applyStatuses()` is the counting path, called once per catalog refresh.
 > - `resolve` uses `url.replace(/\?.*$/, '')`; the plan's `url.split('?')[0] ?? url` left an unreachable `??` branch.
 > - `judge` went to eslint `complexity: 12` once the `count` flag was threaded through. Split into `judge` + `judgeRule(lane, rule, snapshot, count, current)`.
 > - 11 registry tests plus 2 extra drift tests for `peek`, not the plan's 10. The one uncovered line in `src/lane-registry.ts` is the `no live state for lane <id>` invariant throw.
@@ -2446,11 +2446,22 @@ git commit -m "feat: swap the live lane set atomically with state keyed by lane 
 
 ---
 
-## Task 8: Request-time lane routing (the breaking task)
+## Task 8: Request-time lane routing (the breaking task) — **DONE**
 
 > **PARTLY DONE** (`6870994`): the test half of this task — retiring the single-lane log line, the 4-key health body, and the `buildTestApp({ guard: })` option — was pulled forward into Task 2, because `buildTestApp` now always passes `lanes` and no test runs in legacy mode any more. `tests/app-legacy-shape.test.ts` is deleted and its lanes-shape cases live in `tests/app-shape.test.ts`. What remains here is the production half: request-time routing, the registry, deleting `defaultLane` and the `lanesMode` branch in `src/app.ts`.
 
 §10 "Lane routing becomes request-time, not startup-time". This is the task that changes `AppDeps` and `AppHandles`; the sign-off is D19.
+
+> **Done.** Deviations and plan bugs:
+>
+> - `buildTestApp` defaults to `[defaultTestLane()]` when no `lanes:` option is passed. The plan's `options.lanes ?? []` broke ~40 existing tests that call `buildTestApp()` with no lanes and post to `/plane`. An explicit `lanes: []` still means an empty deployment (FR-203).
+> - **The plan's AC-213 test could not create an in-flight window.** With a synchronous stub, `app.inject()` has not started the handler when `registry.apply` runs, so the first delivery used the *new* destination. Fixed with `upstream: { ...OK, delayMs: 60 }` plus a 20 ms sleep before the edit. The second delivery also needed a distinct `delivery_id` **and** a distinct ticket (`data.id`): with only `event_id` changed the guard held it as a duplicate, and with distinct ids but the same ticket it was `dropped(rule) quiet-window`.
+> - The plan's `'{}'` payloads never forward (no `event_id`, `delivery_id`, or ticket), so the G1 and AC-213 tests now post `fixtureText('plane-v2-delivery.json')`.
+> - `baseOf` is not overloaded: TS cannot resolve an overload declared `(…, lane: string)` / `(…, lane?: undefined)` when the error handler passes `string | undefined` (`Argument of type 'string | undefined' is not assignable to parameter of type 'string'`). Split into `baseOf(request, startedAt, lane)`, `baseWithoutLane(request, startedAt)`, and a shared `baseFields(request, startedAt)`, with the error handler choosing once: `const owner = laneName(request.url); const base = owner === undefined ? baseWithoutLane(...) : baseOf(...)`.
+> - Guard-fault injection in `tests/app-guard.test.ts`, `tests/app-outcomes.test.ts`, and `tests/qa-hardening.test.ts` now patches the shared `DeliveryGuard` reached through `app.registry.snapshot().lanes[0].guard` — live and snapshot entries share the object — because `AppHandles.guard` is gone. `tests/app-ingress.test.ts` and `tests/app-streaming.test.ts` call `buildApp` directly and now pass `registry: testRegistry([defaultTestLane()], config, logger)`.
+> - Deleted `tests/helpers/guardSnapshot.ts`: nothing referenced it once `AppHandles.guard` went away.
+> - `tests/app-shape.test.ts` health key list gained `status` and `unresolved_conditions` (the plan's instruction: add the keys, do not loosen the assertion).
+> - New helper `tests/helpers/testRegistry.ts` — `testRegistry(lanes, config, logger, now?, catalog?)` builds a `LaneRegistry` with a fresh `DriftTracker` and a fixed catalog reader, then applies the lanes.
 
 **Files:**
 
@@ -2458,7 +2469,7 @@ git commit -m "feat: swap the live lane set atomically with state keyed by lane 
 - Modify: `tests/helpers/buildTestApp.ts`
 - Modify: `tests/app-legacy-shape.test.ts` (delete), `tests/app-guard.test.ts`, `tests/app-lanes.test.ts`, `tests/app-lane-health.test.ts`, `tests/app-ingress.test.ts`, `tests/app-outcomes.test.ts`, `tests/app-streaming.test.ts`, `tests/e2e-lanes.test.ts`, `tests/qa-hardening.test.ts`
 
-- [ ] **Step 1: Update the test harness first**
+- [x] **Step 1: Update the test harness first**
 
 `tests/helpers/buildTestApp.ts` — replace the `guard` option with a `catalog` option, and build the registry here so lane tests keep their existing `lanes: [...]` shape. Task 13 Step 1 shows the **final** version of this helper (it adds `store`, `tokens`, `catalog`, and `admin`); write this version now and let Task 13 replace it wholesale.
 
@@ -2514,7 +2525,7 @@ export function buildTestApp(
 }
 ```
 
-- [ ] **Step 2: Rewrite the app's seams and routing**
+- [x] **Step 2: Rewrite the app's seams and routing**
 
 In `src/app.ts`:
 
@@ -2704,7 +2715,7 @@ deps.logger.warn('payload-warning', {
 })
 ```
 
-- [ ] **Step 3: Run the suite and fix the fallout**
+- [x] **Step 3: Run the suite and fix the fallout**
 
 ```bash
 npx tsc -p tsconfig.json --noEmit
@@ -2723,7 +2734,7 @@ Apply these mechanical edits, and nothing else:
 | `tests/app-ingress.test.ts`, `tests/app-outcomes.test.ts`, `tests/app-streaming.test.ts`, `tests/qa-hardening.test.ts` | Any assertion of a delivery line **without** a `lane` key now expects one. A 404 or 405 line for a path no lane owns still has no `lane` key — that is correct and unchanged.                                                           |
 | Any test using `buildTestApp({ guard: ... })`                                                                          | Delete the option and assert on the real guard's behaviour instead. If a case existed only to prove an injected guard is honoured, delete that case and name it in the commit body.                                                     |
 
-- [ ] **Step 4: Add the routing-contract tests**
+- [x] **Step 4: Add the routing-contract tests**
 
 Create `tests/app-runtime-lanes.test.ts` — the contract §10 says must not change:
 
@@ -2817,7 +2828,7 @@ describe('request-time routing (FR-208, FR-209, AC-203, AC-213)', () => {
 })
 ```
 
-- [ ] **Step 5: Run everything**
+- [x] **Step 5: Run everything**
 
 ```bash
 npx vitest run
@@ -2826,7 +2837,7 @@ npm run lint
 
 Expected: the whole suite green. If a lane test fails on a missing `lane` key in a log assertion, the assertion is stale (legacy shape is gone) — update it and name it in the commit body.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 npm run format
