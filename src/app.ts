@@ -250,6 +250,15 @@ async function acceptAndForward(
   const record = { ...base, ...deliveryIds(payload) }
   const warnings = payloadWarnings(deps, record, payload)
 
+  // FR-217/FR-218: a lane whose Plane condition no longer resolves forwards
+  // nothing — silence over guessing (§7.4). Checked before the rules and before
+  // the guard, so a delivery to a stalled lane consumes no dedup slot and opens
+  // no ticket window (FR-223). The status was computed by the catalog refresh, so
+  // this stays a synchronous lookup: no Plane call on the delivery path (FR-221).
+  if (entry.status === 'needs-attention') {
+    return dropUnresolved(deps, entry, record, warnings, payload, reply, now, startedAt)
+  }
+
   // FR-113/FR-114: the rule step runs BEFORE the guard, so a delivery this lane
   // does not want consumes no dedup slot and opens no ticket window (FR-110),
   // and the closed HOLD_REASONS vocabulary stays untouched.
@@ -264,6 +273,32 @@ async function acceptAndForward(
     return dropByGuard(deps, entry, record, decision, warnings, payload, reply, now, startedAt)
   }
   return forward(deps, tracker, entry, decision, record, warnings, payload, reply, now, startedAt)
+}
+
+function dropUnresolved(
+  deps: AppDeps,
+  entry: LaneRuntime,
+  record: DeliveryLine,
+  warnings: string[],
+  payload: Record<string, unknown>,
+  reply: FastifyReply,
+  now: () => Date,
+  startedAt: Date,
+) {
+  deps.logger.delivery({
+    ...record,
+    outcome: 'dropped(rule)',
+    // FR-218: distinct from `rule-unsatisfied` and `rule-field-absent`, so
+    // "Plane changed under this lane" is answerable from one log line.
+    reason: 'condition-unresolved',
+    unresolved_conditions: entry.missing,
+    warnings,
+    duration_ms: elapsed(now, startedAt),
+    body: payload,
+  })
+  // No `counters.observe`: a stalled lane's drop is not evidence about a rule,
+  // and counting it would distort the FR-116 starvation signals.
+  return reply.code(202).send({ accepted: true })
 }
 
 function dropByRule(

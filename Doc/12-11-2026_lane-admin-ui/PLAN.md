@@ -2455,7 +2455,7 @@ git commit -m "feat: swap the live lane set atomically with state keyed by lane 
 > **Done.** Deviations and plan bugs:
 >
 > - `buildTestApp` defaults to `[defaultTestLane()]` when no `lanes:` option is passed. The plan's `options.lanes ?? []` broke ~40 existing tests that call `buildTestApp()` with no lanes and post to `/plane`. An explicit `lanes: []` still means an empty deployment (FR-203).
-> - **The plan's AC-213 test could not create an in-flight window.** With a synchronous stub, `app.inject()` has not started the handler when `registry.apply` runs, so the first delivery used the *new* destination. Fixed with `upstream: { ...OK, delayMs: 60 }` plus a 20 ms sleep before the edit. The second delivery also needed a distinct `delivery_id` **and** a distinct ticket (`data.id`): with only `event_id` changed the guard held it as a duplicate, and with distinct ids but the same ticket it was `dropped(rule) quiet-window`.
+> - **The plan's AC-213 test could not create an in-flight window.** With a synchronous stub, `app.inject()` has not started the handler when `registry.apply` runs, so the first delivery used the _new_ destination. Fixed with `upstream: { ...OK, delayMs: 60 }` plus a 20 ms sleep before the edit. The second delivery also needed a distinct `delivery_id` **and** a distinct ticket (`data.id`): with only `event_id` changed the guard held it as a duplicate, and with distinct ids but the same ticket it was `dropped(rule) quiet-window`.
 > - The plan's `'{}'` payloads never forward (no `event_id`, `delivery_id`, or ticket), so the G1 and AC-213 tests now post `fixtureText('plane-v2-delivery.json')`.
 > - `baseOf` is not overloaded: TS cannot resolve an overload declared `(…, lane: string)` / `(…, lane?: undefined)` when the error handler passes `string | undefined` (`Argument of type 'string | undefined' is not assignable to parameter of type 'string'`). Split into `baseOf(request, startedAt, lane)`, `baseWithoutLane(request, startedAt)`, and a shared `baseFields(request, startedAt)`, with the error handler choosing once: `const owner = laneName(request.url); const base = owner === undefined ? baseWithoutLane(...) : baseOf(...)`.
 > - Guard-fault injection in `tests/app-guard.test.ts`, `tests/app-outcomes.test.ts`, and `tests/qa-hardening.test.ts` now patches the shared `DeliveryGuard` reached through `app.registry.snapshot().lanes[0].guard` — live and snapshot entries share the object — because `AppHandles.guard` is gone. `tests/app-ingress.test.ts` and `tests/app-streaming.test.ts` call `buildApp` directly and now pass `registry: testRegistry([defaultTestLane()], config, logger)`.
@@ -2847,9 +2847,11 @@ git commit -m "feat: resolve lane routes at request time from the live lane regi
 
 ---
 
-## Task 9: A needs-attention lane forwards nothing
+## Task 9: A needs-attention lane forwards nothing — **DONE**
 
 FR-217 (the forwarding half), FR-218, FR-231, AC-208, AC-215.
+
+> **Done.** Deviations: the tests load the payload with `fixtureText('plane-v2-delivery.json')` inside each test instead of the plan's top-level `await readFile(new URL('./fixtures/…', import.meta.url))` — the helper already resolves the fixture path, and `stalled()` returns `{ app, body }`. Step 6's `tests/app-lane-health.test.ts` does not exist yet (Task 13 creates it), so the full suite was run instead. The plan's Step 4 FR-221 test is kept as a regression guard even though `buildTestApp` never wires a live catalog: it proves no delivery-path code asks Plane anything.
 
 **Files:**
 
@@ -2857,7 +2859,7 @@ FR-217 (the forwarding half), FR-218, FR-231, AC-208, AC-215.
 - Modify: `src/logging.ts:17-46` (one optional field)
 - Create: `tests/app-unresolved.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/app-unresolved.test.ts`:
 
@@ -2979,7 +2981,7 @@ describe('a lane whose condition no longer exists (FR-217, FR-218, AC-208)', () 
 })
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 ```bash
 npx vitest run tests/app-unresolved.test.ts
@@ -2987,7 +2989,7 @@ npx vitest run tests/app-unresolved.test.ts
 
 Expected: the first case forwards (a request was made) and fails.
 
-- [ ] **Step 3: Add the check to the decision order**
+- [x] **Step 3: Add the check to the decision order**
 
 In `src/app.ts`, in `acceptAndForward`, immediately after `const record = { ...base, ...deliveryIds(payload) }` and before `evaluateRules`:
 
@@ -3032,7 +3034,7 @@ function dropUnresolved(
 }
 ```
 
-- [ ] **Step 4: Prove the catalog is never on the delivery path (FR-221, AC-218)**
+- [x] **Step 4: Prove the catalog is never on the delivery path (FR-221, AC-218)**
 
 Add to `tests/app-unresolved.test.ts` (and add `testConfig` to its `./helpers/testConfig.js` import):
 
@@ -3069,7 +3071,7 @@ it('makes no Plane API call while handling a delivery (FR-221, AC-218)', async (
 
 This is the seam Spec §13 depends on: a Plane outage cannot slow or stop a delivery, because the delivery path never asks the catalog anything — it reads only the status the registry already attached to the lane.
 
-- [ ] **Step 5: Add the log field**
+- [x] **Step 5: Add the log field**
 
 In `src/logging.ts`, in `DeliveryRecord` after `field_absent`:
 
@@ -3078,7 +3080,7 @@ In `src/logging.ts`, in `DeliveryRecord` after `field_absent`:
   unresolved_conditions?: { kind: string; ids: string[] }[]
 ```
 
-- [ ] **Step 6: Run to verify it passes**
+- [x] **Step 6: Run to verify it passes**
 
 ```bash
 npx vitest run tests/app-unresolved.test.ts tests/app-lane-health.test.ts
@@ -3086,7 +3088,7 @@ npx vitest run tests/app-unresolved.test.ts tests/app-lane-health.test.ts
 
 Expected: all pass.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 npm run format && npm run lint
