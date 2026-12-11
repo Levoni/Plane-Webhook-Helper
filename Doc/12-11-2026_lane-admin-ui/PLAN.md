@@ -242,6 +242,11 @@ git commit -m "refactor: share the literal-path rule between lane and admin path
 
 ## Task 2: Configuration surface — lane env vars out, store/admin/catalog settings in
 
+> **DONE** (`1498b98`, plus `6870994` for the test fallout). Two corrections for later tasks:
+>
+> - `adminPath(env, config.healthPath)` cannot be called inside the `config` object literal — `healthPath` is computed into a local before the literal.
+> - The task list underestimates the fallout: `tests/forwarder.test.ts` and `tests/guard.test.ts` call the forwarder and guard with `testConfig()`, which no longer carries a destination or secrets. They now use `testLaneConfig()`. `buildTestApp` always passes `lanes: [defaultTestLane()]`, which makes every test a lanes deployment — that is what forces Task 8's log-line and health-body work, and it was pulled forward into `6870994` so Tasks 3-7 keep a green suite and coverage gate.
+
 FR-205 removes `LANES_FILE`, `WEBHOOK_PATH`, `PLANE_WEBHOOK_SECRET`, `OPENHANDS_URL`, `OPENHANDS_WEBHOOK_SECRET`. Spec §16 adds seven. The four removed fields are still needed by `src/forwarder.ts` and `src/guard.ts` per lane, so they move to a `LaneConfig` type rather than disappearing.
 
 **Files:**
@@ -665,9 +670,16 @@ git commit -m "feat: replace lane environment variables with store, admin, and c
 
 ---
 
-## Task 3: Lane identity and save-time validation
+## Task 3: Lane identity and save-time validation — **DONE**
 
 FR-233 gives every lane an immutable `id`. FR-212 caps every operator string. FR-210 adds the admin path to the collision set. FR-205 deletes `loadLanes` and `defaultLane`.
+
+> **Done as of `feat/lane-admin-ui`.** Two corrections to the steps as written:
+>
+> - The name-cap failure names the lane by its resolved name (`lane "<81 n's>" — name: must be at most 80 characters`), not `#<index>`, while `requireString(record, 'name', '#'+index)` keeps the existing `lane "#0" — name: must be a non-empty string` message. `requireId` uses one message for absent and malformed (`id: must be a Plane-style UUID`), because an id is machine-generated either way.
+> - `defaultTestLane()` in `tests/helpers/testLanes.ts` is **kept** (it gained `id: randomUUID()`). The plan deleted it, but `buildTestApp` needs a default lane now that `src/lanes.ts` no longer builds one, and Task 8's registry has to replace that fixture anyway.
+>
+> Deleting `defaultLane` breaks `src/app.ts` and `src/server.ts`, so their legacy halves were pulled forward here to keep `tsc`, the suite, and the coverage gate green: `AppDeps.lanes` is now required, `lanesMode`, `AppDeps.guard`, and the `deps.lanes === undefined` branches in `src/app.ts` are gone, and `src/server.ts` reads the store with a local `readLanes(config)` that calls `parseLanes(raw, [config.healthPath, config.adminPath])`. Task 5 replaces that read with the store module; Task 8 replaces `src/app.ts:74` `ConfigError('a deployment must declare at least one lane')` with the registry, where an empty store is valid (FR-203).
 
 **Files:**
 
@@ -675,7 +687,7 @@ FR-233 gives every lane an immutable `id`. FR-212 caps every operator string. FR
 - Modify: `tests/lanes.test.ts`
 - Modify: `tests/helpers/testLanes.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `tests/lanes.test.ts` (and delete the `loadLanes` / `defaultLane` describe blocks with them):
 
@@ -734,7 +746,7 @@ describe('reserved paths (FR-210)', () => {
 
 `laneRecord(overrides)` is the existing fixture builder in that file; give it `id: randomUUID()` in its defaults and accept `undefined` for a field it should omit.
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 ```bash
 npx vitest run tests/lanes.test.ts
@@ -742,7 +754,7 @@ npx vitest run tests/lanes.test.ts
 
 Expected: failures naming `id`, the caps, and the reserved-path argument.
 
-- [ ] **Step 3: Add the id and the caps**
+- [x] **Step 3: Add the id and the caps**
 
 In `src/lanes.ts`:
 
@@ -825,7 +837,7 @@ if (rule.ids.length > MAX_RULE_IDS) {
 }
 ```
 
-- [ ] **Step 4: Reserved paths and the loader signature**
+- [x] **Step 4: Reserved paths and the loader signature**
 
 Replace `assertUniqueness` (`src/lanes.ts:245`) and `parseLanes` (`src/lanes.ts:270`) with:
 
@@ -871,7 +883,7 @@ export function parseLanes(raw: string, reserved: string[] = []): Lane[] {
 
 Note the empty-array rule changes: an empty store is valid (FR-203), so `must declare at least one lane` is gone. `src/app.ts:80` still throws `ConfigError('LANES_FILE must declare at least one lane')` for an empty lane list — Task 8 deletes that branch.
 
-- [ ] **Step 5: Delete the file loader and the legacy lane**
+- [x] **Step 5: Delete the file loader and the legacy lane**
 
 Remove `loadLanes` (`src/lanes.ts:296`), `defaultLane` (`src/lanes.ts:206`), and the `readFileSync` import. Add:
 
@@ -886,7 +898,7 @@ export function newLaneId(): string {
 
 and extend `describeLane` (`src/lanes.ts:232`) with `id: lane.id` so the startup line can name a lane by something stable.
 
-- [ ] **Step 6: Update the lane test helper**
+- [x] **Step 6: Update the lane test helper**
 
 `tests/helpers/testLanes.ts`:
 
@@ -925,7 +937,7 @@ export function testLane(
 
 Delete `defaultTestLane`. Any test that called it now passes an explicit `testLane('default', '/plane', TEST_UPSTREAM_URL)` — record each such edit in the commit message body.
 
-- [ ] **Step 7: Run the lane tests**
+- [x] **Step 7: Run the lane tests**
 
 ```bash
 npx vitest run tests/lanes.test.ts
@@ -933,7 +945,7 @@ npx vitest run tests/lanes.test.ts
 
 Expected: all pass.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 npm run format
@@ -2399,6 +2411,8 @@ git commit -m "feat: swap the live lane set atomically with state keyed by lane 
 ---
 
 ## Task 8: Request-time lane routing (the breaking task)
+
+> **PARTLY DONE** (`6870994`): the test half of this task — retiring the single-lane log line, the 4-key health body, and the `buildTestApp({ guard: })` option — was pulled forward into Task 2, because `buildTestApp` now always passes `lanes` and no test runs in legacy mode any more. `tests/app-legacy-shape.test.ts` is deleted and its lanes-shape cases live in `tests/app-shape.test.ts`. What remains here is the production half: request-time routing, the registry, deleting `defaultLane` and the `lanesMode` branch in `src/app.ts`.
 
 §10 "Lane routing becomes request-time, not startup-time". This is the task that changes `AppDeps` and `AppHandles`; the sign-off is D19.
 

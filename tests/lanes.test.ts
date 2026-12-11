@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
-import { ConfigError, configFor, describeLane, loadLanes, parseLanes } from '../src/lanes.js'
+import { ConfigError, configFor, describeLane, newLaneId, parseLanes } from '../src/lanes.js'
 import { GUNDLE_PATH, GUNDLE_URL, OPS_PATH, OPS_URL, testLane } from './helpers/testLanes.js'
 import { testConfig } from './helpers/testConfig.js'
 
 const LABEL_ID = 'e83ec99c-862c-4625-8365-058b4b8ff589'
 const STATE_ID = '9071c1a8-ebb4-4a8b-9705-991535703199'
 const SECRET = 'a-secret-at-least-sixteen-chars'
+const LANE_ID = '4b0ac1a6-2f1e-4c3a-9d5e-6a7b8c9d0e1f'
 
 function laneJson(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     lanes: [
       {
+        id: LANE_ID,
         name: 'gundle',
         path: '/plane/gundle',
         planeSecret: SECRET,
@@ -28,6 +30,7 @@ describe('parseLanes', () => {
   it('accepts a fully specified lane', () => {
     const [lane] = parseLanes(laneJson())
     expect(lane).toEqual({
+      id: LANE_ID,
       name: 'gundle',
       path: '/plane/gundle',
       planeSecret: SECRET,
@@ -45,10 +48,15 @@ describe('parseLanes', () => {
   it.each([
     ['not JSON at all', 'Lanes file is not valid JSON'],
     ['[]', 'Lanes file must be an object with a "lanes" array'],
-    ['{"lanes":[]}', 'Lanes file must declare at least one lane'],
   ])('refuses a malformed file: %s', (raw, message) => {
     expect(() => parseLanes(raw)).toThrowError(ConfigError)
     expect(() => parseLanes(raw)).toThrowError(message)
+  })
+
+  // FR-203: an empty store is a valid state, not a misconfiguration. The operator
+  // reaches the screen before they have created a lane.
+  it('accepts an empty lane set', () => {
+    expect(parseLanes('{"lanes":[]}')).toEqual([])
   })
 
   it.each([
@@ -102,7 +110,7 @@ describe('parseLanes', () => {
     ],
     [
       { rule: [{ type: 'label', ids: [LABEL_ID] }] },
-      'lane "gundle" — rule: unknown field in a lane record (known: name, path, planeSecret, openhandsUrl, openhandsSecret, rules, starveAfter)',
+      'lane "gundle" — rule: unknown field in a lane record (known: id, name, path, planeSecret, openhandsUrl, openhandsSecret, rules, starveAfter)',
     ],
   ])('names the lane and the field: %o', (override, message) => {
     expect(() => parseLanes(laneJson(override))).toThrowError(message)
@@ -143,6 +151,7 @@ describe('parseLanes', () => {
     const raw = JSON.stringify({
       lanes: [
         {
+          id: newLaneId(),
           name: 'a',
           path: '/a',
           planeSecret: SECRET,
@@ -150,6 +159,7 @@ describe('parseLanes', () => {
           openhandsSecret: SECRET,
         },
         {
+          id: newLaneId(),
           name: 'b',
           path: '/b',
           planeSecret: SECRET,
@@ -178,6 +188,7 @@ describe('parseLanes', () => {
     const raw = JSON.stringify({
       lanes: [
         {
+          id: newLaneId(),
           name: 'a',
           path: '/a',
           planeSecret: SECRET,
@@ -185,6 +196,7 @@ describe('parseLanes', () => {
           openhandsSecret: SECRET,
         },
         {
+          id: newLaneId(),
           name: 'b',
           path: '/b',
           planeSecret: SECRET,
@@ -200,49 +212,110 @@ describe('parseLanes', () => {
 
   it('refuses duplicate lane names and duplicate paths', () => {
     const duplicateName = JSON.parse(laneJson()) as { lanes: Record<string, unknown>[] }
-    duplicateName.lanes.push({ ...duplicateName.lanes[0], path: '/other' })
+    duplicateName.lanes.push({ ...duplicateName.lanes[0], path: '/other', id: newLaneId() })
     expect(() => parseLanes(JSON.stringify(duplicateName))).toThrowError('duplicate lane name')
 
     const duplicatePath = JSON.parse(laneJson()) as { lanes: Record<string, unknown>[] }
-    duplicatePath.lanes.push({ ...duplicatePath.lanes[0], name: 'other' })
+    duplicatePath.lanes.push({ ...duplicatePath.lanes[0], name: 'other', id: newLaneId() })
     expect(() => parseLanes(JSON.stringify(duplicatePath))).toThrowError('duplicate lane path')
   })
 })
 
-const ENV = {
-  WEBHOOK_PATH: '/plane',
-  PLANE_WEBHOOK_SECRET: SECRET,
-  OPENHANDS_URL: 'https://openhands.test/api/automation/v1/events/org-1/plane-selfhosted',
-  OPENHANDS_WEBHOOK_SECRET: SECRET,
+describe('lane identity (FR-233)', () => {
+  it('requires an id on every stored lane', () => {
+    expect(() => parseLanes(laneJson({ id: undefined }))).toThrow(
+      'lane "gundle" — id: must be a Plane-style UUID',
+    )
+  })
+
+  it('rejects an id that is not a UUID', () => {
+    expect(() => parseLanes(laneJson({ id: 'gundle' }))).toThrow(
+      'lane "gundle" — id: must be a Plane-style UUID',
+    )
+  })
+
+  it('mints ids that are unique and UUID-shaped', () => {
+    const ids = [newLaneId(), newLaneId(), newLaneId()]
+    expect(new Set(ids).size).toBe(3)
+    for (const id of ids) {
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    }
+  })
+
+  // A renamed or re-pointed lane keeps its id, and with it its guard and counters.
+  it('keeps the id through a round trip', () => {
+    expect(parseLanes(laneJson())[0]?.id).toBe(LANE_ID)
+  })
+
+  it('reports an unknown field, including the removed per-lane starveAfter', () => {
+    expect(() => parseLanes(laneJson({ quietWindowMs: 5 }))).toThrow(
+      'unknown field in a lane record',
+    )
+  })
+})
+
+/** n distinct Plane-style UUIDs, for the rule id cap. */
+function uuidList(n: number): string[] {
+  return Array.from(
+    { length: n },
+    (_unused, index) => `e83ec99c-862c-4625-8365-${String(index).padStart(12, '0')}`,
+  )
 }
 
-describe('loadLanes', () => {
-  it('reports null when LANES_FILE is unset, so the deployment stays single-lane', () => {
-    // null means "not configured": buildApp keeps the shipped log line and health
-    // body instead of entering lanes mode (FR-118). The single lane for that
-    // deployment is built by defaultLane in src/app.ts from the validated
-    // HandlerConfig, which is covered by the defaultLane block below.
-    expect(loadLanes(ENV)).toBeNull()
-    expect(loadLanes({ ...ENV, LANES_FILE: '' })).toBeNull()
+describe('length caps (FR-212)', () => {
+  it('refuses a name over 80 characters', () => {
+    expect(() => parseLanes(laneJson({ name: 'n'.repeat(81) }))).toThrow(
+      `lane "${'n'.repeat(81)}" — name: must be at most 80 characters`,
+    )
   })
 
-  it('reads the lanes file when LANES_FILE is set', () => {
-    const lanes = loadLanes({ LANES_FILE: '/run/secrets/lanes.json' }, () => laneJson())
-    expect(lanes?.[0]?.name).toBe('gundle')
+  it('accepts a name of exactly 80 characters', () => {
+    expect(parseLanes(laneJson({ name: 'n'.repeat(80) }))[0]?.name).toBe('n'.repeat(80))
   })
 
-  it('reports an unreadable lanes file', () => {
-    expect(() =>
-      loadLanes({ LANES_FILE: '/missing.json' }, () => {
-        throw new Error('ENOENT')
-      }),
-    ).toThrowError('Lanes file could not be read: /missing.json')
+  it('refuses a path over 100 characters', () => {
+    expect(() => parseLanes(laneJson({ path: `/${'p'.repeat(100)}` }))).toThrow(
+      'path: must be at most 100 characters',
+    )
   })
 
-  it('refuses a lane path that collides with HEALTH_PATH', () => {
-    expect(() =>
-      loadLanes({ LANES_FILE: '/lanes.json', HEALTH_PATH: '/plane/gundle' }, () => laneJson()),
-    ).toThrowError('lane "gundle" — path: must not collide with HEALTH_PATH')
+  it('refuses a secret over 256 characters', () => {
+    expect(() => parseLanes(laneJson({ planeSecret: 's'.repeat(257) }))).toThrow(
+      'planeSecret: must be at most 256 characters',
+    )
+    expect(() => parseLanes(laneJson({ openhandsSecret: 's'.repeat(257) }))).toThrow(
+      'openhandsSecret: must be at most 256 characters',
+    )
+  })
+
+  it('refuses a rule with more than 50 identifiers', () => {
+    expect(() => parseLanes(laneJson({ rules: [{ type: 'label', ids: uuidList(51) }] }))).toThrow(
+      'rules[0].ids: must hold at most 50 identifiers',
+    )
+  })
+
+  it('accepts a rule with exactly 50 identifiers', () => {
+    const rules = parseLanes(laneJson({ rules: [{ type: 'label', ids: uuidList(50) }] }))[0]?.rules
+    expect(rules?.[0]?.ids).toHaveLength(50)
+  })
+})
+
+describe('reserved paths (FR-210)', () => {
+  it('refuses a lane path that collides with the admin path', () => {
+    expect(() => parseLanes(laneJson({ path: '/admin' }), ['/healthz', '/admin'])).toThrow(
+      'lane "gundle" — path: must not collide with the health or admin path',
+    )
+  })
+
+  it('refuses a lane path that collides with the health path', () => {
+    expect(() => parseLanes(laneJson({ path: '/healthz' }), ['/healthz', '/admin'])).toThrow(
+      'lane "gundle" — path: must not collide with the health or admin path',
+    )
+  })
+
+  it('accepts the same path when the operator moved the reserved route', () => {
+    // /admin is only reserved while the process is actually serving it.
+    expect(parseLanes(laneJson({ path: '/admin' }), ['/healthz'])[0]?.path).toBe('/admin')
   })
 })
 
@@ -275,6 +348,7 @@ describe('describeLane', () => {
       { type: 'label', ids: ['11111111-1111-4111-8111-111111111111'] },
     ])
     expect(describeLane(lane)).toEqual({
+      id: lane.id,
       name: 'gundle',
       path: GUNDLE_PATH,
       openhands_host: 'upstream.test',

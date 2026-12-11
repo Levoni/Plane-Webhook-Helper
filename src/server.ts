@@ -1,8 +1,26 @@
+import { readFileSync } from 'node:fs'
+
 import { buildApp } from './app.js'
-import { describeConfig, loadConfig } from './config.js'
+import { type HandlerConfig, ConfigError, describeConfig, loadConfig } from './config.js'
 import { createFetchAdapter } from './fetch-adapter.js'
-import { describeLane, loadLanes } from './lanes.js'
+import { type Lane, describeLane, parseLanes } from './lanes.js'
 import { createLogger } from './logging.js'
+
+/**
+ * Reads the lane store. Task 5 replaces this with the store module, which owns
+ * the atomic write path; until then the startup read stays here so the process
+ * still refuses to start on a store it cannot trust.
+ */
+function readLanes(config: HandlerConfig): Lane[] {
+  let raw: string
+  try {
+    raw = readFileSync(config.laneStorePath, 'utf8')
+  } catch {
+    throw new ConfigError(`Lane store could not be read: ${config.laneStorePath}`)
+  }
+  // The caller owns the routes, so it knows which paths a lane may not take.
+  return parseLanes(raw, [config.healthPath, config.adminPath])
+}
 
 function main(): void {
   const config = loadConfig(process.env)
@@ -14,19 +32,16 @@ function main(): void {
   )
   logger.startup(describeConfig(config))
 
-  // null means LANES_FILE is unset, and the deployment stays the shipped
-  // single-lane handler. describeLane keeps the pairing out of the log line: a
-  // lane carries two secrets, and neither may reach stdout (FR-125).
-  const lanes = loadLanes(process.env)
-  if (lanes !== null) {
-    logger.info('lanes-loaded', { count: lanes.length, lanes: lanes.map(describeLane) })
-  }
+  // A lane carries two secrets, and neither may reach stdout (FR-125), which is
+  // why describeLane — destination and shape, never a secret — does the pairing.
+  const lanes = readLanes(config)
+  logger.info('lanes-loaded', { count: lanes.length, lanes: lanes.map(describeLane) })
 
   const { app, tracker } = buildApp({
     config,
     logger,
     fetchImpl: createFetchAdapter(),
-    ...(lanes === null ? {} : { lanes }),
+    lanes,
   })
 
   app

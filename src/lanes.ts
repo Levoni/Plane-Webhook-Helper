@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 
 import type { HandlerConfig, LaneConfig } from './config.js'
 import { ConfigError } from './config.js'
@@ -16,6 +16,12 @@ export interface LaneRule {
 }
 
 export interface Lane {
+  /**
+   * FR-233: assigned at creation, never reused, and never edited. It is the key
+   * for a lane's live guard and counter state, which is why renaming or re-pointing
+   * a lane does not reset the dedup window its traffic has already opened.
+   */
+  id: string
   name: string
   path: string
   planeSecret: string
@@ -29,6 +35,13 @@ export interface Lane {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MIN_SECRET_LENGTH = 16
 export const DEFAULT_STARVE_AFTER = 20
+
+// FR-212: every string an operator can type is capped, so one lane cannot make the
+// store, the startup line, or the screen unreasonably large.
+export const MAX_NAME_LENGTH = 80
+export const MAX_PATH_LENGTH = 100
+export const MAX_SECRET_LENGTH = 256
+export const MAX_RULE_IDS = 50
 
 /** Every validation failure names the lane and the field (FR-102). */
 function fail(lane: string, field: string, message: string): never {
@@ -53,6 +66,37 @@ function requireSecret(record: Record<string, unknown>, field: string, lane: str
   if (value.length < MIN_SECRET_LENGTH) {
     fail(lane, field, `must be at least ${MIN_SECRET_LENGTH} characters`)
   }
+  if (value.length > MAX_SECRET_LENGTH) {
+    fail(lane, field, `must be at most ${MAX_SECRET_LENGTH} characters`)
+  }
+  return value
+}
+
+/** FR-233: a lane id is a UUID, minted only by newLaneId. */
+function requireId(record: Record<string, unknown>, lane: string): string {
+  const value = record.id
+  // One message for absent and malformed: an id is machine-generated, so either
+  // way the store was edited by hand.
+  if (typeof value !== 'string' || !UUID.test(value)) {
+    fail(lane, 'id', 'must be a Plane-style UUID')
+  }
+  return value
+}
+
+/** FR-233: the only place a lane id is minted. */
+export function newLaneId(): string {
+  return randomUUID()
+}
+
+/** FR-212: a required string that must also fit a length cap. */
+function requireCapped(
+  record: Record<string, unknown>,
+  field: string,
+  lane: string,
+  maximum: number,
+): string {
+  const value = requireString(record, field, lane)
+  if (value.length > maximum) fail(lane, field, `must be at most ${maximum} characters`)
   return value
 }
 
@@ -70,6 +114,7 @@ function validatePath(name: string, path: string): void {
 
 /** The keys a lane record may carry. Anything else is a typo (FR-102). */
 const LANE_FIELDS = [
+  'id',
   'name',
   'path',
   'planeSecret',
@@ -125,6 +170,11 @@ function requireIds(value: unknown, lane: string, index: number): string[] {
       fail(lane, `rules[${index}].ids`, 'each value must be a Plane UUID')
     }
   }
+  // FR-212: a rule is a picker the operator clicks, not a free-text field, so a
+  // very long id list means the store was edited by hand.
+  if (value.length > MAX_RULE_IDS) {
+    fail(lane, `rules[${index}].ids`, `must hold at most ${MAX_RULE_IDS} identifiers`)
+  }
   return value as string[]
 }
 
@@ -155,10 +205,16 @@ function parseStarveAfter(record: Record<string, unknown>, lane: string): number
 function parseLane(entry: unknown, index: number): Lane {
   const record = requireObject(entry, `#${index}`, 'lane')
   const name = requireString(record, 'name', `#${index}`)
+  // The cap failure names the lane by name, because that is how an operator
+  // recognises it on the screen — even though a name this long came from the file.
+  if (name.length > MAX_NAME_LENGTH) {
+    fail(name, 'name', `must be at most ${MAX_NAME_LENGTH} characters`)
+  }
   rejectUnknownFields(record, name)
-  const path = requireString(record, 'path', name)
+  const path = requireCapped(record, 'path', name, MAX_PATH_LENGTH)
   validatePath(name, path)
   return {
+    id: requireId(record, name),
     name,
     path,
     planeSecret: requireSecret(record, 'planeSecret', name),
@@ -201,9 +257,16 @@ function destinationKey(url: string): string {
   return `${parsed.origin.toLowerCase()}${decodeURI(parsed.pathname).replace(/\/+$/, '')}`
 }
 
-function assertUniqueness(lanes: Lane[]): void {
+/**
+ * FR-210: a lane path may not shadow the health endpoint or the admin screen, and
+ * no two lanes may take the same name, path, or OpenHands destination.
+ */
+function assertUniqueness(lanes: Lane[], reserved: string[]): void {
   const seen = new Set<string>()
   for (const lane of lanes) {
+    if (reserved.includes(lane.path)) {
+      fail(lane.name, 'path', 'must not collide with the health or admin path')
+    }
     for (const spec of UNIQUE) {
       const key = spec.key(lane)
       if (seen.has(key)) fail(lane.name, spec.field, spec.message)
@@ -212,7 +275,14 @@ function assertUniqueness(lanes: Lane[]): void {
   }
 }
 
-export function parseLanes(raw: string): Lane[] {
+/**
+ * Validates a lane document — the same rules whether it came from the store on
+ * disk or from a form the operator submitted.
+ *
+ * @param reserved the paths a lane may not take (health and admin). The caller
+ *    knows them because it owns the routes; this module does not.
+ */
+export function parseLanes(raw: string, reserved: string[] = []): Lane[] {
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
@@ -223,24 +293,14 @@ export function parseLanes(raw: string): Lane[] {
     throw new ConfigError('Lanes file must be an object with a "lanes" array')
   }
   const entries = (parsed as Record<string, unknown>).lanes
-  if (!Array.isArray(entries) || entries.length === 0) {
-    throw new ConfigError('Lanes file must declare at least one lane')
+  // FR-203: an empty lane set is a valid state. The operator opens the screen
+  // before they have created the first lane.
+  if (!Array.isArray(entries)) {
+    throw new ConfigError('Lanes file must declare a "lanes" array')
   }
   const lanes = entries.map((entry, index) => parseLane(entry, index))
-  assertUniqueness(lanes)
+  assertUniqueness(lanes, reserved)
   return lanes
-}
-
-export function defaultLane(config: HandlerConfig): Lane {
-  return {
-    name: 'default',
-    path: config.webhookPath,
-    planeSecret: config.planeSecret,
-    openHandsUrl: config.openHandsUrl,
-    openHandsSecret: config.openHandsSecret,
-    rules: [],
-    starveAfter: DEFAULT_STARVE_AFTER,
-  }
 }
 
 /**
@@ -258,46 +318,19 @@ export function configFor(lane: Lane, config: HandlerConfig): LaneConfig {
 
 /** What a lane looks like in a log line: destination and shape, never a secret (FR-125). */
 export function describeLane(lane: Lane): {
+  id: string
   name: string
   path: string
   openhands_host: string
   rules: string[]
 } {
   return {
+    // FR-233: a lane is named by its id as well as its name, because the name is
+    // something the operator can change and the id is what the store keys on.
+    id: lane.id,
     name: lane.name,
     path: lane.path,
     openhands_host: new URL(lane.openHandsUrl).host,
     rules: lane.rules.map((rule) => `${rule.type}:${rule.ids.length}`),
   }
-}
-
-/**
- * Reads the lane declaration from `LANES_FILE`.
- *
- * @returns `null` when `LANES_FILE` is unset or empty, meaning "not configured":
- *    the deployment stays the shipped single-lane handler rather than entering
- *    lanes mode, so its log lines and health body do not change (FR-118). The
- *    single lane for that deployment is built by `defaultLane` in src/app.ts,
- *    from the already-validated HandlerConfig — which is why this function no
- *    longer reads secrets from the environment itself.
- * @returns otherwise the parsed lanes, in declaration order.
- */
-export function loadLanes(
-  env: NodeJS.ProcessEnv = process.env,
-  readFile: (path: string) => string = (path) => readFileSync(path, 'utf8'),
-): Lane[] | null {
-  const file = env.LANES_FILE
-  if (file === undefined || file === '') return null
-  let raw: string
-  try {
-    raw = readFile(file)
-  } catch {
-    throw new ConfigError(`Lanes file could not be read: ${file}`)
-  }
-  const lanes = parseLanes(raw)
-  const healthPath = env.HEALTH_PATH ?? '/healthz'
-  for (const lane of lanes) {
-    if (lane.path === healthPath) fail(lane.name, 'path', 'must not collide with HEALTH_PATH')
-  }
-  return lanes
 }

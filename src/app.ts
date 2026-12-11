@@ -11,7 +11,7 @@ import { FailureTracker } from './failure-tracker.js'
 import { aggregateGuardSnapshot, type Guard, type GuardDecision } from './guard.js'
 import { DeliveryGuard } from './guard.js'
 import { LaneCounters } from './lane-state.js'
-import { configFor, defaultLane, type Lane } from './lanes.js'
+import { configFor, type Lane } from './lanes.js'
 import { evaluateRules, type RuleDecision } from './rules.js'
 import { forwardPayload, type FetchLike, type ForwardResult } from './forwarder.js'
 import type { Logger, UpstreamSummary } from './logging.js'
@@ -23,10 +23,9 @@ export interface AppDeps {
   logger: Logger
   fetchImpl: FetchLike
   tracker?: FailureTracker
-  guard?: Guard
   now?: () => Date
-  /** Declared lanes. Absent means the shipped single-lane deployment. */
-  lanes?: Lane[]
+  /** The lanes to serve, from the lane store. FR-205: there is no other deployment. */
+  lanes: Lane[]
 }
 
 /** One lane's live state: its own guard (dedup + quiet window) and its own counters. */
@@ -68,23 +67,21 @@ type DeliveryLine = DeliveryBase & { lane?: string }
 export function buildApp(deps: AppDeps): AppHandles {
   const tracker = deps.tracker ?? new FailureTracker(deps.config.failureThreshold)
   const now = deps.now ?? (() => new Date())
-  // Lanes mode is opt-in. Without it the app is the shipped single-lane handler:
-  // same health body, same log line, and an injected guard still honoured.
-  const lanesMode = deps.lanes !== undefined
-  const lanes = (deps.lanes ?? [defaultLane(deps.config)]).map((lane) =>
-    laneRuntime(lane, deps, now, lanesMode),
-  )
+  // FR-205: every deployment is a lanes deployment. There is no single-lane mode
+  // to switch between, so the log line and the health body have one shape.
+  const lanes = deps.lanes.map((lane) => laneRuntime(lane, deps, now))
   const primary = lanes[0]
   if (primary === undefined) {
-    throw new ConfigError('LANES_FILE must declare at least one lane')
+    // Task 8 replaces this with the lane registry, where an empty store is a
+    // valid state (FR-203) and simply means no lane path is served yet.
+    throw new ConfigError('a deployment must declare at least one lane')
   }
   // Requests that passed signature verification. Anything that goes wrong after
   // that point is Plane's problem to answer with 2xx, never a 5xx (Spec §7).
   const authenticated = new WeakSet<FastifyRequest>()
   // Which lane owns a request URL, for the lines the error handler writes before
   // any lane handler ran. Legacy mode has no lane to name.
-  const laneName = (url: string): string | undefined =>
-    lanesMode ? laneForPath(lanes, url)?.lane.name : undefined
+  const laneName = (url: string): string | undefined => laneForPath(lanes, url)?.lane.name
   const app = Fastify({
     logger: false,
     bodyLimit: deps.config.maxBodyBytes,
@@ -104,7 +101,7 @@ export function buildApp(deps: AppDeps): AppHandles {
   })
 
   app.get(deps.config.healthPath, async (_request, reply) =>
-    reply.code(200).send(healthBody(tracker, lanes, lanesMode)),
+    reply.code(200).send(healthBody(tracker, lanes)),
   )
 
   for (const entry of lanes) {
@@ -154,21 +151,13 @@ export function buildApp(deps: AppDeps): AppHandles {
   return { app, tracker, guard: primary.guard, lanes }
 }
 
-function laneRuntime(lane: Lane, deps: AppDeps, now: () => Date, lanesMode: boolean): LaneRuntime {
+function laneRuntime(lane: Lane, deps: AppDeps, now: () => Date): LaneRuntime {
   // One clock for the whole pipeline: the guard's window arithmetic and the log
-  // timestamps must agree. An injected guard belongs to the legacy deployment —
-  // one guard cannot serve N lanes without sharing their dedup state (Spec §9).
-  const injected = lanesMode ? undefined : deps.guard
+  // timestamps must agree. Each lane gets its own guard so two lanes never share
+  // a dedup window (Spec §9).
   return {
     lane,
-    guard:
-      injected ??
-      new DeliveryGuard(
-        configFor(lane, deps.config),
-        now,
-        deps.logger,
-        lanesMode ? lane.name : undefined,
-      ),
+    guard: new DeliveryGuard(configFor(lane, deps.config), now, deps.logger, lane.name),
     counters: new LaneCounters(lane, deps.config.failureThreshold),
   }
 }
@@ -188,26 +177,18 @@ function registerLane(
       // FR-118: the legacy deployment registers its default lane through this
       // same function, and its shipped request-rejected line has no lane key —
       // only a real lanes deployment may name one.
-      rejectRequest(
-        deps,
-        request,
-        reply,
-        405,
-        'method-not-allowed',
-        deps.lanes === undefined ? undefined : entry.lane.name,
-      ),
+      rejectRequest(deps, request, reply, 405, 'method-not-allowed', entry.lane.name),
   })
   app.post(entry.lane.path, async (request, reply) =>
     handleDelivery(deps, tracker, entry, now, authenticated, request, reply),
   )
 }
 
-function healthBody(tracker: FailureTracker, lanes: LaneRuntime[], lanesMode: boolean) {
+function healthBody(tracker: FailureTracker, lanes: LaneRuntime[]) {
   const body = {
     ...tracker.snapshot(),
     guard: aggregateGuardSnapshot(lanes.map((entry) => entry.guard)),
   }
-  if (!lanesMode) return body
   // FR-115 keeps the shipped keys' process-wide meaning; a lane degraded on its
   // own counters must still be visible to an operator reading the top-level status.
   const degraded = lanes.some((entry) => entry.counters.snapshot().state === 'degraded')
@@ -249,7 +230,7 @@ async function handleDelivery(
   const startedAt = now()
   // The lane owns this route, so the ingress lines it writes name it. Legacy mode
   // has no lane to name and keeps the shipped 13-key line.
-  const base = baseOf(request, startedAt, deps.lanes === undefined ? undefined : entry.lane.name)
+  const base = baseOf(request, startedAt, entry.lane.name)
 
   if (!isJsonContentType(header(request, 'content-type'))) {
     return rejectBody(deps, base, reply, startedAt, 415, 'unsupported-media-type')

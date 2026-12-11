@@ -8,6 +8,7 @@ const LABEL_ID = 'e83ec99c-862c-4625-8365-058b4b8ff589'
 const STATE_ID = '9071c1a8-ebb4-4a8b-9705-991535703199'
 
 const lane = {
+  id: '4b0ac1a6-2f1e-4c3a-9d5e-6a7b8c9d0e1f',
   name: 'gundle',
   path: '/plane/gundle',
   planeSecret: 'a-secret-at-least-sixteen-chars',

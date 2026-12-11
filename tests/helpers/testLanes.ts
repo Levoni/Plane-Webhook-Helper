@@ -1,4 +1,6 @@
 // tests/helpers/testLanes.ts
+import { randomUUID } from 'node:crypto'
+
 import { DEFAULT_STARVE_AFTER, type Lane, type RuleType } from '../../src/lanes.js'
 import { TEST_OPENHANDS_SECRET, TEST_PLANE_SECRET, TEST_UPSTREAM_URL } from './testConfig.js'
 
@@ -16,8 +18,11 @@ export function testLane(
   rules: { type: RuleType; ids: string[] }[] = [],
   planeSecret: string = TEST_PLANE_SECRET,
   openHandsSecret: string = TEST_OPENHANDS_SECRET,
+  /** FR-233: every lane has an id. Pass one when a test needs a stable key. */
+  id: string = randomUUID(),
 ): Lane {
   return {
+    id,
     name,
     path,
     planeSecret,
@@ -35,6 +40,7 @@ export function testLane(
  */
 export function defaultTestLane(): Lane {
   return {
+    id: randomUUID(),
     name: 'default',
     path: DEFAULT_LANE_PATH,
     planeSecret: TEST_PLANE_SECRET,
