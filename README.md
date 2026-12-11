@@ -124,7 +124,10 @@ dedup slots. `/healthz` reports that per lane:
 The top-level keys keep their process-wide meaning (they come from the shared
 failure tracker). A lane whose own counters cross `FAILURE_THRESHOLD` still
 shows up as a top-level `"status": "degraded"`, so an operator does not have to
-diff per-lane state to notice a broken lane. `lanes[].state` is one of:
+diff per-lane state to notice a broken lane. The converse is also possible: with
+several lanes, interleaved failures can cross the threshold while no single lane
+has, so `lanes[].state` — not the top-level status — is the authority on which
+lane to fix. `lanes[].state` is one of:
 
 | State           | Meaning                                                                  |
 | --------------- | ------------------------------------------------------------------------ |
