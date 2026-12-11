@@ -48,12 +48,15 @@ export type ForwardResult =
   | TimeoutOrUnreachable
   | InternalDrop
 
-export interface UpstreamRequest {
-  method: 'POST'
-  headers: Record<string, string>
-  body: Buffer
-  signal: AbortSignal
-}
+/**
+ * The two shapes this service sends upstream, discriminated on the method so the
+ * rules the HTTP client depends on are in the type: a delivery is always a POST
+ * with a signed body, and a Plane catalog read is always a GET with none —
+ * `fetch` rejects a GET that carries one (FR-213).
+ */
+export type UpstreamRequest =
+  | { method: 'POST'; headers: Record<string, string>; body: Buffer; signal: AbortSignal }
+  | { method: 'GET'; headers: Record<string, string>; signal: AbortSignal }
 
 export type FetchLike = (url: string, init: UpstreamRequest) => Promise<UpstreamResponse>
 

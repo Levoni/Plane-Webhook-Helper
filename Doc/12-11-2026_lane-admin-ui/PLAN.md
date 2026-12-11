@@ -962,7 +962,7 @@ FR-202, FR-203, FR-204, FR-217 (store side), §8 "written atomically", §14 "sto
 > **Done.** Two corrections to the code as written in the steps:
 >
 > - `toJson` as planned spread the `Lane` object, which serialises the **code** field names `openHandsUrl` / `openHandsSecret`. `parseLanes` accepts the **document** names `openhandsUrl` / `openhandsSecret`, so `save()` failed its own round trip with `unknown field in a lane record`. `toJson` now maps the names explicitly through a `LaneJson` interface, and also drops `starveAfter` (FR-234) without the destructure trick. The name mismatch (`Lane.openHandsUrl` vs `openhandsUrl` in the file) is documented at the mapping.
-> - The temp-file assertion `expect(dir).not.toContain('lanes.json.tmp')` tested the directory *path string* and could never fail. It now reads the directory: `expect(readdirSync(dir).filter((name) => name.includes('.tmp'))).toEqual([])`.
+> - The temp-file assertion `expect(dir).not.toContain('lanes.json.tmp')` tested the directory _path string_ and could never fail. It now reads the directory: `expect(readdirSync(dir).filter((name) => name.includes('.tmp'))).toEqual([])`.
 >
 > `src/server.ts` was switched from the interim `readLanes(config)` written in Task 3 to `new LaneStore(config.laneStorePath, config).load()`, which also makes a missing store file a valid empty deployment (FR-203) instead of a startup error. `src/app.ts` still throws `ConfigError('a deployment must declare at least one lane')` for an empty list — Task 8's registry removes that, and until then an empty store cannot actually serve traffic.
 
@@ -1249,9 +1249,21 @@ git commit -m "feat: add an atomically written versioned lane store" -m "Plane: 
 
 ---
 
-## Task 5: The Plane catalog
+## Task 5: The Plane catalog — **DONE**
 
 FR-213, FR-215, FR-216, FR-217 (completeness), FR-219, FR-221 (never on the delivery path), AC-209, AC-219. Endpoints and pagination are recorded in Spec §9 and §16.
+
+> **Done.** Deviations and plan bugs:
+>
+> - **The plan's stub could never match a URL.** Its route keys are path-only (`/api/v1/.../labels/`) while the implementation always appends `?per_page=100`, so every lookup missed and the stub served an `undefined` body — 11 failures reading `Cannot read properties of undefined (reading 'length')`. Fixed with `routeFor()`: exact key, else the key without the query, else a loud `no stub route for <url>` throw, so a routing mistake cannot pass silently.
+> - `stub.urls.filter((url) => url.startsWith(LABELS))` never matched, because the recorded URLs carry the host. Now `includes(LABELS)`.
+> - `captureLogger().warnLines` carries the event name in `message`, not `event` (it filters `level === 'warn'`); the plan's `line.event` filter matched nothing.
+> - The plan's `refreshFor` and `refresh.call` tests are replaced by `refreshWith(fetchImpl)`, as the plan itself directs.
+> - **Chose GET over the plan's "POST with an empty body".** `fetch` rejects a GET that carries a body, and Plane would not answer a POST on `/labels/`. `UpstreamRequest` (`src/forwarder.ts:51`) is now a **discriminated union** — `{ method: 'POST'; headers; body: Buffer; signal } | { method: 'GET'; headers; signal }` — rather than `method: 'POST' | 'GET'` with `body?: Buffer`, so "a delivery always carries a signed body" stays in the type. `tests/helpers/fetchStub.ts` records an empty Buffer for a GET so its recorded shape stays uniform for the delivery tests that read `sent.body`.
+> - `indexBy` replaced with `idsBy` / `namesBy` as the plan directs. `access()` resolves the collection URLs, the members URL, and the read key once per refresh, which removes every `as string` cast from the class.
+> - `Page` fields are typed `unknown`: the plan's `return record as Page` does not type-check, because `Record<string, unknown>` does not overlap `Page`.
+> - Dropped the dead `?? 'catalog read failed'` fallback — every failure path goes through `fail()` first, so `lastError` is initialised to that string instead.
+> - 25 tests, not the plan's 10: eight more were needed to clear the 85% branch gate (pagination without a cursor, non-2xx status, members not-JSON / not-an-array, an envelope that is JSON but not an object, name fallbacks to id/email, a thrown non-Error).
 
 **Files:**
 
@@ -1259,7 +1271,7 @@ FR-213, FR-215, FR-216, FR-217 (completeness), FR-219, FR-221 (never on the deli
 - Create: `tests/catalog.test.ts`
 - Create: `tests/helpers/fetchStub.ts` additions (extend the existing stub with a URL-keyed queue)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/catalog.test.ts`:
 
@@ -1470,7 +1482,7 @@ it('keeps the previous entries when a refresh fails (FR-219)', async () => {
 })
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 ```bash
 npx vitest run tests/catalog.test.ts
@@ -1478,7 +1490,7 @@ npx vitest run tests/catalog.test.ts
 
 Expected: `Cannot find module '../src/catalog.js'`.
 
-- [ ] **Step 3: Write the catalog**
+- [x] **Step 3: Write the catalog**
 
 Create `src/catalog.ts`:
 
@@ -1757,7 +1769,7 @@ Two notes for the implementer:
 - `FetchLike`'s `UpstreamRequest` requires `method: 'POST'` and a `body`. The catalog is a GET in the HTTP sense; rather than widen the forwarder's type, the call sends an empty body with `accept: application/json`. If the reviewer objects, widen `UpstreamRequest.method` to `'POST' | 'GET'` and make `body` optional in `src/forwarder.ts:51-56` — that is a one-line type change with no behaviour change, and `createFetchAdapter` already passes `init` straight through.
 - `indexBy` returning a union is awkward. Replace it with two small functions, `idsBy(entries)` and `namesBy(entries)`, and call each in `collect`. Do it in this task, not later.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 ```bash
 npx vitest run tests/catalog.test.ts
@@ -1765,7 +1777,7 @@ npx vitest run tests/catalog.test.ts
 
 Expected: `Tests 10 passed`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 npm run format && npm run lint

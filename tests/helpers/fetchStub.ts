@@ -51,7 +51,9 @@ export function stubFetch(options: StubOptions = {}) {
       url,
       method: init.method,
       headers: init.headers,
-      body: Buffer.from(init.body),
+      // A delivery always carries a signed body; a catalog GET carries none, and
+      // this stub records an empty one so the recorded shape stays uniform.
+      body: 'body' in init ? Buffer.from(init.body) : Buffer.alloc(0),
     })
     if (options.error !== undefined) throw options.error
     if (options.delayMs !== undefined) await applyDelay(init, options.delayMs)
@@ -73,7 +75,9 @@ export function stubFetchByUrl(responses: Record<string, StubOptions>) {
       url,
       method: init.method,
       headers: init.headers,
-      body: Buffer.from(init.body),
+      // A delivery always carries a signed body; a catalog GET carries none, and
+      // this stub records an empty one so the recorded shape stays uniform.
+      body: 'body' in init ? Buffer.from(init.body) : Buffer.alloc(0),
     })
     const options = responses[url]
     if (options === undefined) {
