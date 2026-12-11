@@ -1793,9 +1793,9 @@ FR-217, FR-219, FR-220, AC-208, AC-209, AC-219, AC-220. Spec §7.1 names the thr
 
 > **Done.** Deviations and plan bugs:
 >
-> - **The plan's tests could never accumulate a count.** `laneWith(...)` builds a NEW lane on every call, and since Task 3 every lane carries a fresh `randomUUID()` id — while the miss counter is keyed by `laneId|kind|id`. So each refresh in the plan's loops evaluated a *different* lane and the count restarted. Fixed by hoisting one lane per test (`const lane = laneWith(LABEL_ID)`) and adding a `refreshes(tracker, lanes, snapshot, times)` helper. Four of the plan's tests failed for this reason.
+> - **The plan's tests could never accumulate a count.** `laneWith(...)` builds a NEW lane on every call, and since Task 3 every lane carries a fresh `randomUUID()` id — while the miss counter is keyed by `laneId|kind|id`. So each refresh in the plan's loops evaluated a _different_ lane and the count restarted. Fixed by hoisting one lane per test (`const lane = laneWith(LABEL_ID)`) and adding a `refreshes(tracker, lanes, snapshot, times)` helper. Four of the plan's tests failed for this reason.
 > - `laneWith()` with no ids produced `[{ type: 'label', ids: [] }]` — a rule with zero ids, not "no conditions" — so the "nothing to verify" test returned `unverified`. It now returns `[]` rules when called with no ids.
-> - The plan's "reports each rule separately" expectation was self-contradictory: it put `OTHER_ID` in the actor index and then expected it to be reported as *pending* under actor. Rewritten so the catalog knows `LABEL_ID` as a label only, and both rules report `OTHER_ID` — each under its own kind.
+> - The plan's "reports each rule separately" expectation was self-contradictory: it put `OTHER_ID` in the actor index and then expected it to be reported as _pending_ under actor. Rewritten so the catalog knows `LABEL_ID` as a label only, and both rules report `OTHER_ID` — each under its own kind.
 > - Added `prune()` (not in the plan): an id the operator removed from a lane's rules stops counting, so re-adding it starts clean instead of inheriting a stale count that tips the lane over on the next refresh.
 > - 13 tests, not the plan's 10.
 
@@ -2058,9 +2058,18 @@ git commit -m "feat: mark lanes whose Plane conditions no longer resolve after t
 
 ---
 
-## Task 7: The lane registry
+## Task 7: The lane registry — **DONE**
 
 FR-222 (atomic swap), FR-226 (guard and dedup state stays in memory), FR-233 (identity keyed live state), §10 "Lane registry", §17 "Guard and counter continuity", AC-213, AC-221.
+
+> **Done.** Deviations and plan bugs:
+>
+> - **The plan's G5 test contradicted its own AC-213 test.** It asserted runtime-object identity (`expect(registry.resolve(OPS_PATH)).toBe(before)`) for a lane that was *edited* in the second `apply`, while the AC-213 test requires the entry object to be replaced wholesale so an in-flight request keeps the old snapshot. Rewritten to assert what actually has to survive an edit: `guard` and `counters` object identity, for both the untouched lane and the edited one.
+> - Added `DriftTracker.peek()` — the same verdict without advancing or clearing a count — and the registry publishes through it on `apply`/`remove`. A lane **save is not a catalog refresh**, and FR-217 counts consecutive *refreshes*: with the plan's single counting path, saving a lane four times would have marked it `needs-attention` with no refresh in between. `applyStatuses()` is the counting path, called once per catalog refresh.
+> - `resolve` uses `url.replace(/\?.*$/, '')`; the plan's `url.split('?')[0] ?? url` left an unreachable `??` branch.
+> - `judge` went to eslint `complexity: 12` once the `count` flag was threaded through. Split into `judge` + `judgeRule(lane, rule, snapshot, count, current)`.
+> - 11 registry tests plus 2 extra drift tests for `peek`, not the plan's 10. The one uncovered line in `src/lane-registry.ts` is the `no live state for lane <id>` invariant throw.
+> - `src/lane-state.ts`: `private readonly lane` → `private lane`, plus `updateLane(lane)` as planned.
 
 **Files:**
 
@@ -2068,7 +2077,7 @@ FR-222 (atomic swap), FR-226 (guard and dedup state stays in memory), FR-233 (id
 - Create: `tests/lane-registry.test.ts`
 - Modify: `src/lane-state.ts:56-59` (constructor and a new `updateLane`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/lane-registry.test.ts`:
 
@@ -2247,7 +2256,7 @@ describe('LaneRegistry.apply (FR-222, FR-233)', () => {
 })
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 ```bash
 npx vitest run tests/lane-registry.test.ts
@@ -2255,7 +2264,7 @@ npx vitest run tests/lane-registry.test.ts
 
 Expected: `Cannot find module '../src/lane-registry.js'`.
 
-- [ ] **Step 3: Let a lane definition be swapped under live counters**
+- [x] **Step 3: Let a lane definition be swapped under live counters**
 
 In `src/lane-state.ts`, change the constructor from `private readonly lane: Lane` to `private lane: Lane` and add:
 
@@ -2272,7 +2281,7 @@ In `src/lane-state.ts`, change the constructor from `private readonly lane: Lane
   }
 ```
 
-- [ ] **Step 4: Write the registry**
+- [x] **Step 4: Write the registry**
 
 Create `src/lane-registry.ts`:
 
@@ -2419,7 +2428,7 @@ function sameRules(a: Lane['rules'], b: Lane['rules']): boolean {
 }
 ```
 
-- [ ] **Step 5: Run to verify it passes**
+- [x] **Step 5: Run to verify it passes**
 
 ```bash
 npx vitest run tests/lane-registry.test.ts
@@ -2427,7 +2436,7 @@ npx vitest run tests/lane-registry.test.ts
 
 Expected: `Tests 10 passed`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 npm run format && npm run lint

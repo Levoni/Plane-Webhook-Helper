@@ -1,5 +1,5 @@
 import type { CatalogKind, CatalogSnapshot } from './catalog.js'
-import type { Lane } from './lanes.js'
+import type { Lane, LaneRule } from './lanes.js'
 
 /**
  * FR-217: whether a lane's conditions still refer to things that exist in Plane.
@@ -32,6 +32,15 @@ function key(laneId: string, kind: CatalogKind, id: string): string {
   return `${laneId}|${kind}|${id}`
 }
 
+function unverified(lane: Lane): LaneStatusResult {
+  return {
+    laneId: lane.id,
+    status: lane.rules.length === 0 ? 'ok' : 'unverified',
+    missing: [],
+    pending: [],
+  }
+}
+
 /**
  * Stateful across refreshes, because the rule is about CONSECUTIVE complete
  * refreshes. It is in-memory only, like the guard and the counters: a restart
@@ -41,17 +50,29 @@ export class DriftTracker {
   private readonly misses = new Map<string, number>()
 
   evaluate(lanes: Lane[], snapshot: CatalogSnapshot | null): LaneStatusResult[] {
+    return this.judgeAll(lanes, snapshot, true)
+  }
+
+  /**
+   * The same verdict, without advancing or clearing any count. A lane save is not
+   * a catalog refresh, and FR-217 counts CONSECUTIVE REFRESHES — so re-publishing
+   * statuses after a save must not tip a lane over the threshold by itself.
+   */
+  peek(lanes: Lane[], snapshot: CatalogSnapshot | null): LaneStatusResult[] {
+    return this.judgeAll(lanes, snapshot, false)
+  }
+
+  private judgeAll(
+    lanes: Lane[],
+    snapshot: CatalogSnapshot | null,
+    count: boolean,
+  ): LaneStatusResult[] {
     // FR-219: a failed or partial read keeps matching on saved identifiers and
     // never advances a count. A lane with no conditions has nothing to verify.
     if (snapshot === null || !snapshot.complete) {
-      return lanes.map((lane) => ({
-        laneId: lane.id,
-        status: lane.rules.length === 0 ? 'ok' : 'unverified',
-        missing: [],
-        pending: [],
-      }))
+      return lanes.map(unverified)
     }
-    return lanes.map((lane) => this.judge(lane, snapshot))
+    return lanes.map((lane) => this.judge(lane, snapshot, count))
   }
 
   /** FR-220: a corrected or deleted condition starts from zero. */
@@ -62,35 +83,45 @@ export class DriftTracker {
     }
   }
 
-  private judge(lane: Lane, snapshot: CatalogSnapshot): LaneStatusResult {
-    const missing: MissingCondition[] = []
-    const pending: MissingCondition[] = []
+  private judge(lane: Lane, snapshot: CatalogSnapshot, count: boolean): LaneStatusResult {
     const current = new Set<string>()
-    for (const rule of lane.rules) {
-      const absent: string[] = []
-      const waiting: string[] = []
-      for (const id of rule.ids) {
-        const at = key(lane.id, rule.type, id)
-        current.add(at)
-        if (snapshot.index[rule.type].has(id)) {
-          this.misses.delete(at)
-          continue
-        }
-        const hits = (this.misses.get(at) ?? 0) + 1
-        this.misses.set(at, hits)
-        if (hits >= REQUIRED_COMPLETE_REFRESHES) absent.push(id)
-        else waiting.push(id)
-      }
-      if (absent.length > 0) missing.push({ kind: rule.type, ids: absent })
-      if (waiting.length > 0) pending.push({ kind: rule.type, ids: waiting })
-    }
-    this.prune(lane, current)
+    const verdicts = lane.rules.map((rule) => this.judgeRule(lane, rule, snapshot, count, current))
+    if (count) this.prune(lane, current)
     return {
       laneId: lane.id,
-      status: missing.length > 0 ? 'needs-attention' : 'ok',
-      missing,
-      pending,
+      status: verdicts.some((verdict) => verdict.absent.length > 0) ? 'needs-attention' : 'ok',
+      missing: verdicts
+        .filter((verdict) => verdict.absent.length > 0)
+        .map((verdict) => ({ kind: verdict.kind, ids: verdict.absent })),
+      pending: verdicts
+        .filter((verdict) => verdict.waiting.length > 0)
+        .map((verdict) => ({ kind: verdict.kind, ids: verdict.waiting })),
     }
+  }
+
+  /** One rule's verdict: which of its ids are gone, and which are only one refresh from gone. */
+  private judgeRule(
+    lane: Lane,
+    rule: LaneRule,
+    snapshot: CatalogSnapshot,
+    count: boolean,
+    current: Set<string>,
+  ): { kind: CatalogKind; absent: string[]; waiting: string[] } {
+    const absent: string[] = []
+    const waiting: string[] = []
+    for (const id of rule.ids) {
+      const at = key(lane.id, rule.type, id)
+      current.add(at)
+      if (snapshot.index[rule.type].has(id)) {
+        if (count) this.misses.delete(at)
+        continue
+      }
+      const hits = (this.misses.get(at) ?? 0) + 1
+      if (count) this.misses.set(at, hits)
+      if (hits >= REQUIRED_COMPLETE_REFRESHES) absent.push(id)
+      else waiting.push(id)
+    }
+    return { kind: rule.type, absent, waiting }
   }
 
   /**

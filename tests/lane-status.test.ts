@@ -115,6 +115,25 @@ describe('DriftTracker (FR-217, AC-220)', () => {
     expect(tracker.evaluate([lane], catalogWith([]))[0]?.status).toBe('ok')
   })
 
+  it('peek() gives the same verdict as evaluate() but never advances the count', () => {
+    const tracker = new DriftTracker()
+    const lane = laneWith(LABEL_ID)
+    expect(tracker.peek([lane], catalogWith([]))[0]?.status).toBe('ok')
+    expect(tracker.peek([lane], catalogWith([]))[0]?.pending).toHaveLength(1)
+    // A lane save calls peek. The refreshes the operator never had still have to
+    // happen before the lane is marked (FR-217 counts refreshes, not saves).
+    tracker.evaluate([lane], catalogWith([]))
+    expect(tracker.evaluate([lane], catalogWith([]))[0]?.status).toBe('needs-attention')
+  })
+
+  it('peek() does not clear a count when the id is present', () => {
+    const tracker = new DriftTracker()
+    const lane = laneWith(LABEL_ID)
+    tracker.evaluate([lane], catalogWith([]))
+    tracker.peek([lane], catalogWith([LABEL_ID]))
+    expect(tracker.evaluate([lane], catalogWith([]))[0]?.status).toBe('needs-attention')
+  })
+
   it('names the rule kind, so a deleted state is not reported as a label', () => {
     const tracker = new DriftTracker()
     const lane = testLane('gundle', GUNDLE_PATH, GUNDLE_URL, [{ type: 'state', ids: [LABEL_ID] }])
