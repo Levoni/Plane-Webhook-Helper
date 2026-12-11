@@ -30,6 +30,7 @@ export function testLane(
     openHandsSecret,
     rules: rules.map((rule) => ({ type: rule.type, ids: [...rule.ids] })),
     starveAfter: 3,
+    changedAt: null,
   }
 }
 
@@ -48,5 +49,6 @@ export function defaultTestLane(): Lane {
     openHandsSecret: TEST_OPENHANDS_SECRET,
     rules: [],
     starveAfter: DEFAULT_STARVE_AFTER,
+    changedAt: null,
   }
 }

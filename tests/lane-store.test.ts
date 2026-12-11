@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import type { Lane } from '../src/lanes.js'
+import { laneToJson } from '../src/lanes.js'
 import { ConfigError } from '../src/config.js'
-import { LaneStore, STORE_VERSION } from '../src/lane-store.js'
+import { LaneStore, STORE_VERSION, nodeStoreIo } from '../src/lane-store.js'
 import type { HandlerConfig } from '../src/config.js'
 import { GUNDLE_PATH, GUNDLE_URL, OPS_PATH, OPS_URL, testLane } from './helpers/testLanes.js'
 import { testConfig } from './helpers/testConfig.js'
@@ -21,12 +23,56 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
+/** The store stamps this column, so it is excluded from round-trip equality. */
+function withoutChangedAt(lane: Lane): Lane {
+  return { ...lane, changedAt: null }
+}
+
 function store(overrides: Partial<HandlerConfig> = {}) {
   return new LaneStore(
     path,
     testConfig({ adminPath: '/admin', healthPath: '/healthz', ...overrides }),
   )
 }
+
+describe('changedAt (FR-216)', () => {
+  /** A store whose clock the test sets, so the stamp is an exact value. */
+  function clocked(at: string) {
+    return new LaneStore(path, testConfig(), { ...nodeStoreIo, now: () => new Date(at) })
+  }
+
+  it('stamps the moment a lane is saved', () => {
+    clocked('2026-03-01T10:00:00.000Z').save([testLane('gundle', GUNDLE_PATH, GUNDLE_URL)])
+    expect(store().load()[0]?.changedAt).toBe('2026-03-01T10:00:00.000Z')
+  })
+
+  it('keeps the stamp while the lane is unchanged and refreshes it when it is not', () => {
+    const lane = testLane('gundle', GUNDLE_PATH, GUNDLE_URL)
+    clocked('2026-03-01T10:00:00.000Z').save([lane])
+    // A save that changes nothing — a catalog refresh, a sibling edit — must not
+    // make the operator think this lane was edited.
+    clocked('2026-04-01T10:00:00.000Z').save(store().load())
+    expect(store().load()[0]?.changedAt).toBe('2026-03-01T10:00:00.000Z')
+    clocked('2026-05-01T10:00:00.000Z').save([{ ...lane, name: 'renamed' }])
+    expect(store().load()[0]?.changedAt).toBe('2026-05-01T10:00:00.000Z')
+  })
+
+  it('still writes when the previous document cannot be read (FR-225)', () => {
+    // A store this process cannot parse must not block the fix: the write is what
+    // the operator is trying to make, and its error is the one they need to see.
+    writeFileSync(path, '{ not json')
+    clocked('2026-06-01T10:00:00.000Z').save([testLane('gundle', GUNDLE_PATH, GUNDLE_URL)])
+    expect(store().load()[0]?.changedAt).toBe('2026-06-01T10:00:00.000Z')
+  })
+
+  it('reads a hand-written lane with no stamp as null', () => {
+    const { changedAt: _changedAt, ...bare } = laneToJson(
+      testLane('gundle', GUNDLE_PATH, GUNDLE_URL),
+    )
+    writeFileSync(path, JSON.stringify({ version: STORE_VERSION, lanes: [bare] }))
+    expect(store().load()[0]?.changedAt).toBeNull()
+  })
+})
 
 describe('load (FR-202, FR-203)', () => {
   it('treats a missing file as an empty store and starts', () => {
@@ -39,7 +85,8 @@ describe('load (FR-202, FR-203)', () => {
       testLane('ops', OPS_PATH, OPS_URL),
     ]
     store().save(lanes)
-    expect(store().load()).toEqual(lanes)
+    // The store owns changedAt (FR-216), so the round trip is checked without it.
+    expect(store().load().map(withoutChangedAt)).toEqual(lanes.map(withoutChangedAt))
   })
 
   it('fills starveAfter from the deployment, not the file (FR-234)', () => {
@@ -87,7 +134,7 @@ describe('save (FR-211, §8 atomicity)', () => {
     broken.planeSecret = 'short'
     expect(() => store().save([broken])).toThrow('planeSecret: must be at least 16 characters')
     expect(readFileSync(path, 'utf8')).toBe(before)
-    expect(store().load()).toEqual(good)
+    expect(store().load().map(withoutChangedAt)).toEqual(good.map(withoutChangedAt))
   })
 
   it('refuses a lane path that collides with the admin path (FR-210)', () => {

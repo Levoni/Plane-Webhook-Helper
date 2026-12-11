@@ -54,6 +54,13 @@ export interface FormModel extends Omit<PageModel, 'lanes'> {
 
 const KINDS: CatalogKind[] = ['label', 'state', 'actor']
 
+/** The picker legend an operator reads, not the internal kind name. */
+const KIND_LABEL: Record<CatalogKind, string> = {
+  label: 'Labels',
+  state: 'States',
+  actor: 'Actors',
+}
+
 function layout(title: string, body: string): string {
   return (
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>` +
@@ -113,7 +120,7 @@ function setupCell(row: LaneRow): string {
 }
 
 function laneRow(model: PageModel, row: LaneRow): string {
-  const edit = `${escapeHtml(model.adminPath)}/lanes/${encodeURIComponent(row.id)}/edit`
+  const edit = `${escapeHtml(model.adminPath)}/lane?id=${encodeURIComponent(row.id)}`
   return (
     `<tr class="${row.status}">` +
     `<td>${escapeHtml(row.name)}</td>` +
@@ -125,10 +132,10 @@ function laneRow(model: PageModel, row: LaneRow): string {
     `<td>${statusCell(row)}</td>` +
     `<td>${row.changedAt === null ? '' : escapeHtml(row.changedAt)}</td>` +
     `<td><a href="${edit}">Edit</a>` +
-    `<form method="post" action="${escapeHtml(model.adminPath)}/lanes/delete" ` +
+    `<form method="post" action="${escapeHtml(model.adminPath)}/delete" ` +
     `onsubmit="return confirm('Delete this lane? Its address stops answering, and you must remove the matching Plane webhook.')" ` +
     'style="display:inline">' +
-    `<input type="hidden" name="form_token" value="${escapeHtml(model.token)}">` +
+    `<input type="hidden" name="token" value="${escapeHtml(model.token)}">` +
     `<input type="hidden" name="id" value="${escapeHtml(row.id)}">` +
     '<button type="submit">Delete</button></form></td></tr>'
   )
@@ -138,8 +145,8 @@ export function renderList(model: PageModel): string {
   if (model.lanes.length === 0) {
     return layout(
       'Lanes',
-      `${banner(model)}<h1>Lanes</h1><p>No lanes. Nothing is forwarded until you add one.</p>` +
-        `<p><a href="${escapeHtml(model.adminPath)}/lanes/new">Add the first lane</a></p>`,
+      `${banner(model)}<h1>Lanes</h1><p>No lanes yet. Nothing is forwarded until you add one.</p>` +
+        `<p><a href="${escapeHtml(model.adminPath)}/new">Add the first lane</a></p>`,
     )
   }
   const rows = model.lanes.map((row) => laneRow(model, row)).join('')
@@ -148,7 +155,7 @@ export function renderList(model: PageModel): string {
   return layout(
     'Lanes',
     `${banner(model)}<h1>Lanes</h1>` +
-      `<p><a href="${escapeHtml(model.adminPath)}/lanes/new">Add a lane</a></p>` +
+      `<p><a href="${escapeHtml(model.adminPath)}/new">Add a lane</a></p>` +
       '<table><thead><tr><th>Name</th><th>Plane webhook path</th><th>Setup</th><th>Conditions</th>' +
       `<th>Secrets</th><th>Status</th><th>Last changed</th><th></th></tr></thead><tbody>${rows}</tbody></table>` +
       `<p>Projects catalogued: ${projects}</p>`,
@@ -164,7 +171,7 @@ function picker(
   if (disabled) {
     // Said before the empty case: "no values" would blame the workspace for what
     // is actually a read that failed (§5.7).
-    return `<fieldset><legend>${kind}</legend><p>Pickers are unavailable — the workspace list could not be read.</p></fieldset>`
+    return `<fieldset><legend>${KIND_LABEL[kind]}</legend><p>Pickers are unavailable — the workspace list could not be read.</p></fieldset>`
   }
   if (entries.length === 0) {
     return `<p>No ${kind} values available.</p>`
@@ -176,7 +183,7 @@ function picker(
         `${selectedIds.includes(entry.id) ? ' checked' : ''}> ${escapeHtml(entry.name)}</label><br>`,
     )
     .join('')
-  return `<fieldset><legend>${kind}</legend>${options}</fieldset>`
+  return `<fieldset><legend>${KIND_LABEL[kind]}</legend>${options}</fieldset>`
 }
 
 function field(name: string, label: string, value: string, size: number): string {
@@ -214,7 +221,7 @@ export function renderForm(model: FormModel): string {
     heading,
     `${banner(model)}<h1>${heading}</h1>` +
       `<form method="post" action="${escapeHtml(model.adminPath)}/lanes">` +
-      `<input type="hidden" name="form_token" value="${escapeHtml(model.token)}">${idField}` +
+      `<input type="hidden" name="token" value="${escapeHtml(model.token)}">${idField}` +
       laneFields(lane) +
       secretField('plane_secret', 'Plane webhook secret') +
       secretHint +

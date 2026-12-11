@@ -16,6 +16,7 @@ const lane = {
   openHandsSecret: 'a-secret-at-least-sixteen-chars',
   rules: [{ type: 'label' as const, ids: [LABEL_ID] }],
   starveAfter: 20,
+  changedAt: null,
 }
 
 const forwarded: ForwardResult = {
@@ -53,6 +54,7 @@ const twoRuleLane = {
     { type: 'state' as const, ids: [STATE_ID] },
   ],
   starveAfter: 4,
+  changedAt: null,
 }
 
 describe('LaneCounters', () => {
@@ -168,6 +170,7 @@ describe('starvation signals', () => {
       { type: 'state' as const, ids: [STATE_ID] },
     ],
     starveAfter: 3,
+    changedAt: null,
   }
 
   it('reports nothing before the signal window is reached', () => {

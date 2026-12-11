@@ -52,7 +52,7 @@ describe('renderList (FR-206, FR-232, AC-210)', () => {
   it('shows the empty state and offers the first lane (FR-203, AC-201)', () => {
     const html = renderList({ ...base, lanes: [] })
     expect(html).toContain('No lanes')
-    expect(html).toContain('/admin/lanes/new')
+    expect(html).toContain('/admin/new')
   })
 
   it('shows name, path, destination host, conditions by name, secret presence, status, and last change', () => {
@@ -160,7 +160,7 @@ describe('renderList (FR-206, FR-232, AC-210)', () => {
     const html = renderList({ ...base, lanes: [row()] })
     expect(html).toContain('confirm')
     expect(html).toContain('remove the matching Plane webhook')
-    expect(html).toContain('name="form_token"')
+    expect(html).toContain('name="token"')
   })
 })
 
@@ -186,7 +186,7 @@ describe('renderForm (FR-211, FR-227, AC-204)', () => {
   })
 
   it('carries the form token in a hidden field (FR-236)', () => {
-    expect(form()).toContain('name="form_token" value="tok"')
+    expect(form()).toContain('name="token" value="tok"')
   })
 
   it('shows a refused save with its reason and keeps what was typed (FR-211, §5.7)', () => {

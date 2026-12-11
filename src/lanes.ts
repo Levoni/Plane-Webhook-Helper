@@ -30,6 +30,12 @@ export interface Lane {
   rules: LaneRule[]
   /** Deliveries that must be seen before either FR-116 signal is trusted. */
   starveAfter: number
+  /**
+   * FR-216: when this lane was last changed, written by the store. Null for a
+   * lane that has never been saved through the admin screen. It lives in the
+   * record rather than in memory so a restart does not invent a new date.
+   */
+  changedAt: string | null
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -122,6 +128,7 @@ const LANE_FIELDS = [
   'openhandsSecret',
   'rules',
   'starveAfter',
+  'changedAt',
 ]
 const KNOWN_LANE_FIELDS = new Set(LANE_FIELDS)
 
@@ -222,7 +229,16 @@ function parseLane(entry: unknown, index: number): Lane {
     openHandsSecret: requireSecret(record, 'openhandsSecret', name),
     rules: parseRules(record.rules, name),
     starveAfter: parseStarveAfter(record, name),
+    changedAt: parseChangedAt(record, name),
   }
+}
+
+/** Optional: a lane created by hand in the store, or before the first save, has none. */
+function parseChangedAt(record: Record<string, unknown>, name: string): string | null {
+  const value = record.changedAt
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') fail(name, 'changedAt', 'must be a string or null')
+  return value
 }
 
 /**
@@ -294,6 +310,7 @@ export interface LaneJson {
   openhandsUrl: string
   openhandsSecret: string
   rules: LaneRule[]
+  changedAt: string | null
 }
 
 export function laneToJson(lane: Lane): LaneJson {
@@ -305,6 +322,7 @@ export function laneToJson(lane: Lane): LaneJson {
     openhandsUrl: lane.openHandsUrl,
     openhandsSecret: lane.openHandsSecret,
     rules: lane.rules.map((rule) => ({ type: rule.type, ids: [...rule.ids] })),
+    changedAt: lane.changedAt,
   }
 }
 

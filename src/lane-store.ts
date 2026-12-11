@@ -15,6 +15,7 @@ export interface StoreIo {
   writeFile: (path: string, data: string) => void
   rename: (from: string, to: string) => void
   mkdir: (path: string) => void
+  now: () => Date
 }
 
 export const nodeStoreIo: StoreIo = {
@@ -23,6 +24,7 @@ export const nodeStoreIo: StoreIo = {
   writeFile: (path, data) => writeFileSync(path, data),
   rename: renameSync,
   mkdir: (path) => mkdirSync(path, { recursive: true }),
+  now: () => new Date(),
 }
 
 /**
@@ -58,7 +60,8 @@ export class LaneStore {
    * document in place, because a rename within one directory is atomic.
    */
   save(lanes: Lane[]): void {
-    const raw = `${JSON.stringify({ version: STORE_VERSION, lanes: lanes.map(laneToJson) }, null, 2)}\n`
+    const stamped = this.stamp(lanes)
+    const raw = `${JSON.stringify({ version: STORE_VERSION, lanes: stamped.map(laneToJson) }, null, 2)}\n`
     // The round trip is the check: what comes back from validate is what a
     // restart would read, so a save that passes here cannot poison the next boot.
     this.validate(raw)
@@ -70,6 +73,33 @@ export class LaneStore {
     } catch {
       throw new ConfigError(`Lane store could not be written: ${this.path}`)
     }
+  }
+
+  /**
+   * FR-216: the list shows when a lane last changed. The stamp is written into
+   * the record, not kept in memory, so a restart does not invent a new date — and
+   * only a lane whose content actually changed gets one, so re-saving the set does
+   * not make every lane look edited.
+   */
+  private stamp(lanes: Lane[]): Lane[] {
+    // Best effort: a store this process cannot read still gets written, because a
+    // read failure here would mask the write failure the operator needs to see
+    // (FR-225). The only thing a failed read costs is the display-only changed-at
+    // column.
+    let before = new Map<string, Lane>()
+    try {
+      before = new Map(this.load().map((lane) => [lane.id, lane]))
+    } catch {
+      before = new Map()
+    }
+    const at = this.io.now().toISOString()
+    return lanes.map((lane) => {
+      const was = before.get(lane.id)
+      if (was !== undefined && contentOf(was) === contentOf(lane)) {
+        return { ...lane, changedAt: was.changedAt }
+      }
+      return { ...lane, changedAt: at }
+    })
   }
 
   /** Every failure names the path, because the operator fixes this one by hand (§14). */
@@ -104,4 +134,12 @@ export class LaneStore {
   private reservedPaths(): string[] {
     return [this.config.healthPath, this.config.adminPath]
   }
+}
+
+/**
+ * The lane's content with `changedAt` normalised away: that field is the thing
+ * being decided, not part of what decides it.
+ */
+function contentOf(lane: Lane): string {
+  return JSON.stringify({ ...laneToJson(lane), changedAt: null })
 }

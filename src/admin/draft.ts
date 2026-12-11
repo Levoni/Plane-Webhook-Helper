@@ -56,18 +56,32 @@ export function readDraft(params: URLSearchParams): LaneDraft {
  * lane a blank stays blank, and validation refuses it.
  * FR-233: the id is minted here and never changes afterwards.
  */
+/**
+ * A blank secret field means "keep what is stored" (§5.5, AC-206): the form never
+ * shows a secret, so an operator editing a lane has nothing to retype.
+ */
+function secretOr(
+  typed: string,
+  existing: Lane | null,
+  field: 'planeSecret' | 'openHandsSecret',
+): string {
+  return typed === '' ? (existing?.[field] ?? '') : typed
+}
+
 export function toLane(draft: LaneDraft, existing: Lane | null, config: HandlerConfig): Lane {
   return {
     id: draft.id ?? existing?.id ?? newLaneId(),
     name: draft.name,
     path: draft.path,
-    planeSecret: draft.planeSecret === '' ? (existing?.planeSecret ?? '') : draft.planeSecret,
+    planeSecret: secretOr(draft.planeSecret, existing, 'planeSecret'),
     openHandsUrl: draft.openHandsUrl,
-    openHandsSecret:
-      draft.openHandsSecret === '' ? (existing?.openHandsSecret ?? '') : draft.openHandsSecret,
+    openHandsSecret: secretOr(draft.openHandsSecret, existing, 'openHandsSecret'),
     rules: draft.rules,
     // FR-234: deployment-wide, never a form field.
     starveAfter: config.starveAfter,
+    // FR-216: the store re-stamps a lane whose content changed; carrying the old
+    // value through here is what lets an unchanged save keep it.
+    changedAt: existing?.changedAt ?? null,
   }
 }
 

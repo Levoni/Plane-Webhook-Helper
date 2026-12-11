@@ -4962,6 +4962,16 @@ git commit -m "feat: serve the lane administration screen from the handler" -m "
 
 ---
 
+> **Done.** Deviations, all of them contract-level:
+>
+> 1. **Route scheme.** The final surface is `GET /admin`, `GET /admin/new`, `GET /admin/lane?id=`, `POST /admin/lanes`, `POST /admin/delete` — every one a literal path, no route parameters, so a lane path can never collide with an admin route (Spec §7.2). Task 11 had rendered `/admin/lanes/new` and `/admin/lanes/<id>/edit`; `render.ts` and the Task 11 render test were updated to the literal scheme.
+> 2. **Form field is `token`, not `form_token`.** One name across `render.ts`, `routes.ts`, and the tests.
+> 3. **`paramsOf` parses the body itself.** `src/app.ts:84` registers `addContentTypeParser('*', { parseAs: 'buffer' })` because the delivery path needs the raw bytes to verify the Plane signature, so every admin form body arrives as a Buffer, not an object. A token read that assumed a parsed object produced a 403 on every save.
+> 4. **`Lane.changedAt` is a new field (FR-216).** `parseLanes` now accepts `changedAt` and returns it (`null` when absent), which changes the record contract: the known-fields message and the Task 1/Task 4 fixtures in `tests/lanes.test.ts` and `tests/lane-store.test.ts` were updated. Round-trip assertions compare with `changedAt` stripped, because the store owns that column.
+> 5. **`LaneStore.stamp` reads the previous document best effort.** A store it cannot parse no longer blocks the write: the read error would mask the write error the operator needs (FR-225), and the only cost is the display-only stamp.
+> 6. **The plan's `deliver()` helper could not work.** Its `x-plane-signature: t=1,v1=<secret>` is not an HMAC, and its ad-hoc body is `dropped(rule) — unsupported-shape`, which answers 202 without ever calling OpenHands and would have made the delivery assertions vacuous. The test now uses `signed()` from `tests/helpers/delivery.ts` and `v2({})` from `tests/helpers/v2payload.ts`.
+> 7. **`toLane` and `saveLane` were split** (`secretOr`, `refusedSave`) to stay under the `complexity: 10` rule.
+
 ## Task 14: Composition root — wire the store, registry, catalog, and admin into startup
 
 FR-203, FR-205, FR-226, FR-227, FR-230, AC-217, AC-219, and §14's startup table. FR-230 asks for the store path and the lane count at startup, and for every catalog refresh that is not a success to be logged — `describeConfig` already carries `laneStorePath`, `lanes-loaded` carries the count, and `PlaneCatalog` logs `catalog-refresh-failed` (Task 5).

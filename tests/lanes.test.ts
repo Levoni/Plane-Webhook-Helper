@@ -38,6 +38,7 @@ describe('parseLanes', () => {
       openHandsSecret: SECRET,
       rules: [{ type: 'label', ids: [LABEL_ID] }],
       starveAfter: 20,
+      changedAt: null,
     })
   })
 
@@ -110,7 +111,7 @@ describe('parseLanes', () => {
     ],
     [
       { rule: [{ type: 'label', ids: [LABEL_ID] }] },
-      'lane "gundle" — rule: unknown field in a lane record (known: id, name, path, planeSecret, openhandsUrl, openhandsSecret, rules, starveAfter)',
+      'lane "gundle" — rule: unknown field in a lane record (known: id, name, path, planeSecret, openhandsUrl, openhandsSecret, rules, starveAfter, changedAt)',
     ],
   ])('names the lane and the field: %o', (override, message) => {
     expect(() => parseLanes(laneJson(override))).toThrowError(message)
