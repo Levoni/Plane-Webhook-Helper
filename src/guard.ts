@@ -1,4 +1,4 @@
-import type { HandlerConfig } from './config.js'
+import type { LaneConfig } from './config.js'
 import { extractIdentity } from './identity.js'
 import type { DeliveryIdentity } from './identity.js'
 import { type Logger } from './logging.js'
@@ -132,7 +132,7 @@ export class DeliveryGuard implements Guard {
   private readonly held: GuardSnapshot['held'] = { ...ZERO_HELD }
 
   constructor(
-    private readonly config: HandlerConfig,
+    private readonly config: LaneConfig,
     private readonly now: () => Date = () => new Date(),
     private readonly logger: Logger = silentLogger,
     /** Set in a lanes deployment so an operator can tell WHICH lane is losing

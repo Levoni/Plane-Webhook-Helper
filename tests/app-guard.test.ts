@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import { DeliveryGuard } from '../src/guard.js'
-import { emptyGuardSnapshot } from './helpers/guardSnapshot.js'
 import { fakeClock } from './helpers/clock.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
 import { post, withActor, withEventId } from './helpers/delivery.js'
@@ -193,7 +192,9 @@ describe('AC-116 / FR-120: guard counters on health', () => {
     await post(app.app, body)
     const health = await app.app.inject({ method: 'GET', url: '/healthz' })
     expect(health.statusCode).toBe(200)
-    expect(health.json()).toEqual({
+    const healthBody = health.json() as Record<string, unknown>
+    const { lanes, ...shipped } = healthBody
+    expect(shipped).toEqual({
       status: 'ok',
       consecutive_forward_failures: 0,
       last_upstream_status: null,
@@ -211,6 +212,11 @@ describe('AC-116 / FR-120: guard counters on health', () => {
         evictions: 0,
       },
     })
+    // FR-115: the process-wide guard block is the sum of the per-lane guards, and
+    // a single-lane deployment reports the same numbers in both places.
+    expect((lanes as Record<string, unknown>[]).map((entry) => entry.guard)).toEqual([
+      shipped.guard,
+    ])
     await app.app.close()
   })
 
@@ -227,7 +233,7 @@ describe('AC-116 / FR-120: guard counters on health', () => {
     const body = await fixtureText('plane-v2-delivery.json')
     const app = buildTestApp({ upstream: { status: 500 } })
     await post(app.app, body)
-    expect(app.guard instanceof DeliveryGuard).toBe(true)
+    expect(app.registry.snapshot().lanes[0]?.guard instanceof DeliveryGuard).toBe(true)
     const health = await app.app.inject({ method: 'GET', url: '/healthz' })
     expect((health.json() as { guard: { forwarded: number } }).guard.forwarded).toBe(0)
     await app.app.close()
@@ -261,17 +267,17 @@ describe('AC-115 / FR-117: the cap at the HTTP boundary', () => {
   })
 })
 
-describe('AC-120 / FR-121: the guard throwing keeps the shipped fault path', () => {
+describe('AC-120 / FR-121: a throwing guard keeps the shipped fault path', () => {
   it('logs dropped(internal), counts a failure, and answers 202 accepted:false', async () => {
     const body = await fixtureText('plane-v2-delivery.json')
-    const app = buildTestApp({
-      guard: {
-        evaluate: () => {
-          throw new Error('guard exploded')
-        },
-        snapshot: emptyGuardSnapshot,
-      },
-    })
+    const app = buildTestApp()
+    // FR-205 removes the legacy deployment, and one injected guard cannot serve N
+    // lanes without sharing their dedup state (Spec §9), so the app builds its own
+    // guard per lane. The fault path is reached by breaking that lane's guard
+    // instance: the live entry and every snapshot entry share it.
+    app.registry.snapshot().lanes[0]!.guard.evaluate = () => {
+      throw new Error('guard exploded')
+    }
     const response = await post(app.app, body)
     expect(response.statusCode).toBe(202)
     expect(response.json()).toEqual({ accepted: false })

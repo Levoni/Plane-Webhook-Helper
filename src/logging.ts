@@ -41,6 +41,12 @@ export interface DeliveryRecord {
   lane?: string
   rules_unsatisfied?: string[]
   field_absent?: string[]
+  /**
+   * Set only on a `condition-unresolved` line (FR-218): which condition kinds
+   * stopped resolving in Plane. Absent on every other outcome, so the shipped
+   * key-count assertions keep holding.
+   */
+  unresolved_conditions?: { kind: string; ids: string[] }[]
   body?: unknown
 }
 

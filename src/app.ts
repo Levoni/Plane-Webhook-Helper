@@ -5,13 +5,11 @@ import Fastify, {
   type FastifyRequest,
 } from 'fastify'
 
-import { ConfigError } from './config.js'
 import type { HandlerConfig } from './config.js'
 import { FailureTracker } from './failure-tracker.js'
-import { aggregateGuardSnapshot, type Guard, type GuardDecision } from './guard.js'
-import { DeliveryGuard } from './guard.js'
-import { LaneCounters } from './lane-state.js'
-import { configFor, defaultLane, type Lane } from './lanes.js'
+import { aggregateGuardSnapshot, type GuardDecision } from './guard.js'
+import { type LaneRuntime, LaneRegistry } from './lane-registry.js'
+import { configFor } from './lanes.js'
 import { evaluateRules, type RuleDecision } from './rules.js'
 import { forwardPayload, type FetchLike, type ForwardResult } from './forwarder.js'
 import type { Logger, UpstreamSummary } from './logging.js'
@@ -23,29 +21,15 @@ export interface AppDeps {
   logger: Logger
   fetchImpl: FetchLike
   tracker?: FailureTracker
-  guard?: Guard
   now?: () => Date
-  /** Declared lanes. Absent means the shipped single-lane deployment. */
-  lanes?: Lane[]
-}
-
-/** One lane's live state: its own guard (dedup + quiet window) and its own counters. */
-export interface LaneRuntime {
-  lane: Lane
-  guard: Guard
-  counters: LaneCounters
+  /** FR-202/FR-204: the live lane set. The app reads it per request; it never owns it. */
+  registry: LaneRegistry
 }
 
 export interface AppHandles {
   app: FastifyInstance
   tracker: FailureTracker
-  /**
-   * Retained from the shipped shape: tests/app-guard.test.ts:230 does `instanceof`
-   * on it, and `instanceof` will not accept a nullable operand. In a lanes
-   * deployment this is the first lane's guard; read per-lane state from `lanes`.
-   */
-  guard: Guard
-  lanes: LaneRuntime[]
+  registry: LaneRegistry
 }
 
 interface DeliveryBase {
@@ -59,32 +43,30 @@ interface DeliveryBase {
 }
 
 /**
- * FR-115: in a lanes deployment every line about a request that reached a lane
- * names that lane, including the ingress rejections. The key is absent in the
- * shipped single-lane deployment, which keeps the 13-key line intact.
+ * FR-115: every line about a request that reached a lane names that lane, and
+ * since FR-205 there is no other deployment. A line written before any lane was
+ * resolved - a 404 for an unknown path - has no lane to name, which is why
+ * `rejectRequest` keeps the key optional.
  */
-type DeliveryLine = DeliveryBase & { lane?: string }
+type DeliveryLine = DeliveryBase & { lane: string }
+
+/**
+ * A line the error handler writes for a request no lane has been resolved for yet
+ * — an oversized or malformed body on a path nothing owns. FR-115: the lane key is
+ * absent rather than guessed.
+ */
+type UnresolvedLine = DeliveryBase & { lane?: undefined }
 
 export function buildApp(deps: AppDeps): AppHandles {
   const tracker = deps.tracker ?? new FailureTracker(deps.config.failureThreshold)
   const now = deps.now ?? (() => new Date())
-  // Lanes mode is opt-in. Without it the app is the shipped single-lane handler:
-  // same health body, same log line, and an injected guard still honoured.
-  const lanesMode = deps.lanes !== undefined
-  const lanes = (deps.lanes ?? [defaultLane(deps.config)]).map((lane) =>
-    laneRuntime(lane, deps, now, lanesMode),
-  )
-  const primary = lanes[0]
-  if (primary === undefined) {
-    throw new ConfigError('LANES_FILE must declare at least one lane')
-  }
   // Requests that passed signature verification. Anything that goes wrong after
   // that point is Plane's problem to answer with 2xx, never a 5xx (Spec §7).
   const authenticated = new WeakSet<FastifyRequest>()
   // Which lane owns a request URL, for the lines the error handler writes before
-  // any lane handler ran. Legacy mode has no lane to name.
-  const laneName = (url: string): string | undefined =>
-    lanesMode ? laneForPath(lanes, url)?.lane.name : undefined
+  // any lane handler ran. Resolved from the CURRENT snapshot, because the lane set
+  // changes while the process runs (§10).
+  const laneName = (url: string): string | undefined => deps.registry.resolve(url)?.lane.name
   const app = Fastify({
     logger: false,
     bodyLimit: deps.config.maxBodyBytes,
@@ -104,21 +86,24 @@ export function buildApp(deps: AppDeps): AppHandles {
   })
 
   app.get(deps.config.healthPath, async (_request, reply) =>
-    reply.code(200).send(healthBody(tracker, lanes, lanesMode)),
+    reply.code(200).send(healthBody(tracker, deps.registry)),
   )
 
-  for (const entry of lanes) {
-    registerLane(app, deps, tracker, entry, now, authenticated)
-  }
+  registerDynamicLaneRoutes(app, deps, tracker, now, authenticated)
 
   app.setNotFoundHandler(async (request, reply) =>
     rejectRequest(deps, request, reply, 404, 'unknown-path'),
   )
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
+    // Resolved from the current snapshot: the 413 arrives before any lane handler
+    // ran, and a request for a path no lane owns has no lane to name (FR-115).
+    const owner = laneName(request.url)
+    const base =
+      owner === undefined ? baseWithoutLane(request, now()) : baseOf(request, now(), owner)
     if (error.statusCode === 413) {
       deps.logger.delivery({
-        ...baseOf(request, now(), laneName(request.url)),
+        ...base,
         outcome: 'rejected(body)',
         reason: 'body-too-large',
         duration_ms: 0,
@@ -129,7 +114,6 @@ export function buildApp(deps: AppDeps): AppHandles {
     // webhook after five of them. Before authentication an unexpected throw is
     // a malformed request; after authentication the delivery was already
     // accepted, so it is logged as an internal drop and answered 202.
-    const base = baseOf(request, now(), laneName(request.url))
     if (!authenticated.has(request)) {
       deps.logger.delivery({
         ...base,
@@ -140,7 +124,7 @@ export function buildApp(deps: AppDeps): AppHandles {
       return reply.code(400).send({ error: 'unhandled-error' })
     }
     tracker.recordFailure(null)
-    laneForPath(lanes, request.url)?.counters.recordInternalFailure()
+    deps.registry.resolve(request.url)?.counters.recordInternalFailure()
     deps.logger.delivery({
       ...base,
       outcome: 'dropped(internal)',
@@ -151,79 +135,60 @@ export function buildApp(deps: AppDeps): AppHandles {
     return reply.code(202).send({ accepted: false })
   })
 
-  return { app, tracker, guard: primary.guard, lanes }
+  return { app, tracker, registry: deps.registry }
 }
 
-function laneRuntime(lane: Lane, deps: AppDeps, now: () => Date, lanesMode: boolean): LaneRuntime {
-  // One clock for the whole pipeline: the guard's window arithmetic and the log
-  // timestamps must agree. An injected guard belongs to the legacy deployment —
-  // one guard cannot serve N lanes without sharing their dedup state (Spec §9).
-  const injected = lanesMode ? undefined : deps.guard
-  return {
-    lane,
-    guard:
-      injected ??
-      new DeliveryGuard(
-        configFor(lane, deps.config),
-        now,
-        deps.logger,
-        lanesMode ? lane.name : undefined,
-      ),
-    counters: new LaneCounters(lane, deps.config.failureThreshold),
-  }
-}
-
-function registerLane(
+/**
+ * FR-208 and §10: a lane path is resolved from the current snapshot at request
+ * time, because the lane set changes while the process runs. The observable
+ * contract is unchanged: unknown path -> 404 `unknown-path`, a non-POST method on
+ * a lane path -> 405 `method-not-allowed`, oversized body -> 413 before
+ * authentication (`bodyLimit` is global and the error handler answers it).
+ *
+ * The wildcard is safe next to the static routes: Fastify's router prefers a
+ * static match, so `/healthz` and every `/admin…` route still answer first.
+ */
+function registerDynamicLaneRoutes(
   app: FastifyInstance,
   deps: AppDeps,
   tracker: FailureTracker,
-  entry: LaneRuntime,
   now: () => Date,
   authenticated: WeakSet<FastifyRequest>,
 ): void {
   app.route({
     method: ['GET', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    url: entry.lane.path,
-    handler: async (request, reply) =>
-      // FR-118: the legacy deployment registers its default lane through this
-      // same function, and its shipped request-rejected line has no lane key —
-      // only a real lanes deployment may name one.
-      rejectRequest(
-        deps,
-        request,
-        reply,
-        405,
-        'method-not-allowed',
-        deps.lanes === undefined ? undefined : entry.lane.name,
-      ),
+    url: '/*',
+    handler: async (request, reply) => {
+      const entry = deps.registry.resolve(request.url)
+      if (entry === undefined) {
+        return rejectRequest(deps, request, reply, 404, 'unknown-path')
+      }
+      return rejectRequest(deps, request, reply, 405, 'method-not-allowed', entry.lane.name)
+    },
   })
-  app.post(entry.lane.path, async (request, reply) =>
-    handleDelivery(deps, tracker, entry, now, authenticated, request, reply),
-  )
+  app.post('/*', async (request, reply) => {
+    const entry = deps.registry.resolve(request.url)
+    if (entry === undefined) {
+      return rejectRequest(deps, request, reply, 404, 'unknown-path')
+    }
+    return handleDelivery(deps, tracker, entry, now, authenticated, request, reply)
+  })
 }
 
-function healthBody(tracker: FailureTracker, lanes: LaneRuntime[], lanesMode: boolean) {
+function healthBody(tracker: FailureTracker, registry: LaneRegistry) {
+  const snapshot = registry.snapshot()
   const body = {
     ...tracker.snapshot(),
-    guard: aggregateGuardSnapshot(lanes.map((entry) => entry.guard)),
+    guard: aggregateGuardSnapshot(snapshot.lanes.map((entry) => entry.guard)),
   }
-  if (!lanesMode) return body
   // FR-115 keeps the shipped keys' process-wide meaning; a lane degraded on its
   // own counters must still be visible to an operator reading the top-level status.
-  const degraded = lanes.some((entry) => entry.counters.snapshot().state === 'degraded')
+  const degraded = snapshot.lanes.some((entry) => entry.counters.snapshot().state === 'degraded')
   return {
     ...body,
     status: body.status === 'degraded' || degraded ? 'degraded' : body.status,
-    lanes: lanes.map(laneHealth),
+    lanes: snapshot.lanes.map(laneHealth),
   }
-}
-
-function laneForPath(lanes: LaneRuntime[], url: string): LaneRuntime | undefined {
-  const path = url.split('?')[0] ?? url
-  for (const entry of lanes) {
-    if (entry.lane.path === path) return entry
-  }
-  return undefined
 }
 
 function laneHealth(entry: LaneRuntime) {
@@ -234,6 +199,9 @@ function laneHealth(entry: LaneRuntime) {
     // validated openHandsUrl with the same constructor.
     openhands_host: new URL(entry.lane.openHandsUrl).host,
     guard: entry.guard.snapshot(),
+    /** FR-231 and §7.1: a different key from `state`, because it answers a different question. */
+    status: entry.status,
+    unresolved_conditions: entry.missing,
   }
 }
 
@@ -247,9 +215,8 @@ async function handleDelivery(
   reply: FastifyReply,
 ) {
   const startedAt = now()
-  // The lane owns this route, so the ingress lines it writes name it. Legacy mode
-  // has no lane to name and keeps the shipped 13-key line.
-  const base = baseOf(request, startedAt, deps.lanes === undefined ? undefined : entry.lane.name)
+  // The lane owns this route, so the ingress lines it writes name it.
+  const base = baseOf(request, startedAt, entry.lane.name)
 
   if (!isJsonContentType(header(request, 'content-type'))) {
     return rejectBody(deps, base, reply, startedAt, 415, 'unsupported-media-type')
@@ -283,6 +250,15 @@ async function acceptAndForward(
   const record = { ...base, ...deliveryIds(payload) }
   const warnings = payloadWarnings(deps, record, payload)
 
+  // FR-217/FR-218: a lane whose Plane condition no longer resolves forwards
+  // nothing — silence over guessing (§7.4). Checked before the rules and before
+  // the guard, so a delivery to a stalled lane consumes no dedup slot and opens
+  // no ticket window (FR-223). The status was computed by the catalog refresh, so
+  // this stays a synchronous lookup: no Plane call on the delivery path (FR-221).
+  if (entry.status === 'needs-attention') {
+    return dropUnresolved(deps, entry, record, warnings, payload, reply, now, startedAt)
+  }
+
   // FR-113/FR-114: the rule step runs BEFORE the guard, so a delivery this lane
   // does not want consumes no dedup slot and opens no ticket window (FR-110),
   // and the closed HOLD_REASONS vocabulary stays untouched.
@@ -297,6 +273,32 @@ async function acceptAndForward(
     return dropByGuard(deps, entry, record, decision, warnings, payload, reply, now, startedAt)
   }
   return forward(deps, tracker, entry, decision, record, warnings, payload, reply, now, startedAt)
+}
+
+function dropUnresolved(
+  deps: AppDeps,
+  entry: LaneRuntime,
+  record: DeliveryLine,
+  warnings: string[],
+  payload: Record<string, unknown>,
+  reply: FastifyReply,
+  now: () => Date,
+  startedAt: Date,
+) {
+  deps.logger.delivery({
+    ...record,
+    outcome: 'dropped(rule)',
+    // FR-218: distinct from `rule-unsatisfied` and `rule-field-absent`, so
+    // "Plane changed under this lane" is answerable from one log line.
+    reason: 'condition-unresolved',
+    unresolved_conditions: entry.missing,
+    warnings,
+    duration_ms: elapsed(now, startedAt),
+    body: payload,
+  })
+  // No `counters.observe`: a stalled lane's drop is not evidence about a rule,
+  // and counting it would distort the FR-116 starvation signals.
+  return reply.code(202).send({ accepted: true })
 }
 
 function dropByRule(
@@ -399,7 +401,7 @@ function payloadWarnings(
   deps.logger.warn('payload-warning', {
     reason: problem,
     plane_delivery_id: record.plane_delivery_id,
-    ...(record.lane === undefined ? {} : { lane: record.lane }),
+    lane: record.lane,
   })
   return [problem]
 }
@@ -446,7 +448,16 @@ function rejectRequest(
   return reply.code(code).send({ error: reason })
 }
 
-function baseOf(request: FastifyRequest, startedAt: Date, lane?: string): DeliveryLine {
+function baseOf(request: FastifyRequest, startedAt: Date, lane: string): DeliveryLine {
+  return { ...baseFields(request, startedAt), lane }
+}
+
+/** A line for a request no lane was resolved for: the lane key is absent (FR-115). */
+function baseWithoutLane(request: FastifyRequest, startedAt: Date): UnresolvedLine {
+  return baseFields(request, startedAt)
+}
+
+function baseFields(request: FastifyRequest, startedAt: Date): DeliveryBase {
   return {
     plane_delivery_id: header(request, 'x-plane-delivery'),
     event: header(request, 'x-plane-event'),
@@ -455,7 +466,6 @@ function baseOf(request: FastifyRequest, startedAt: Date, lane?: string): Delive
     work_item_id: null,
     project_id: null,
     received_at: startedAt.toISOString(),
-    ...(lane === undefined ? {} : { lane }),
   }
 }
 

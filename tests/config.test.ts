@@ -2,12 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { ConfigError, describeConfig, loadConfig } from '../src/config.js'
 
-const base = {
-  PORT: '8080',
-  OPENHANDS_URL: 'http://upstream.test/events/plane-selfhosted',
-  PLANE_WEBHOOK_SECRET: 'plane-secret-value',
-  OPENHANDS_WEBHOOK_SECRET: 'openhands-secret-value',
-}
+// FR-205: the only required setting left is PORT. A lane supplies its own path,
+// secrets, and destination, so the process needs none of them.
+const base = { PORT: '8080' }
 
 describe('loadConfig', () => {
   it('applies the documented defaults', () => {
@@ -15,11 +12,9 @@ describe('loadConfig', () => {
     expect(config).toEqual({
       port: 8080,
       host: '0.0.0.0',
-      webhookPath: '/plane',
       healthPath: '/healthz',
-      openHandsUrl: 'http://upstream.test/events/plane-selfhosted',
-      planeSecret: 'plane-secret-value',
-      openHandsSecret: 'openhands-secret-value',
+      adminPath: '/admin',
+      laneStorePath: '/data/lanes.json',
       forwardTimeoutMs: 5000,
       maxBodyBytes: 1048576,
       failureThreshold: 3,
@@ -30,23 +25,23 @@ describe('loadConfig', () => {
       dedupTtlMs: 86_400_000,
       guardMaxEntries: 10_000,
       suppressedAccountIds: ['1658d4fd-883a-48d0-9772-2130945bc2c2'],
+      starveAfter: 20,
+      catalogRefreshMs: 300_000,
+      catalogTimeoutMs: 5_000,
+      planeApiUrl: null,
+      planeApiToken: null,
+      planeWorkspaceSlug: null,
+      planeProjectIds: [],
     })
   })
 
-  it.each(['PORT', 'OPENHANDS_URL', 'PLANE_WEBHOOK_SECRET', 'OPENHANDS_WEBHOOK_SECRET'])(
-    'names the missing required setting %s',
-    (key) => {
-      const env: Record<string, string> = { ...base }
-      delete env[key]
-      expect(() => loadConfig(env)).toThrowError(ConfigError)
-      expect(() => loadConfig(env)).toThrowError(new RegExp(`Missing required setting: ${key}`))
-    },
-  )
+  it('names the one required setting that is left', () => {
+    expect(() => loadConfig({})).toThrowError(ConfigError)
+    expect(() => loadConfig({})).toThrowError(/Missing required setting: PORT/)
+  })
 
   it('treats an empty required value as missing', () => {
-    expect(() => loadConfig({ ...base, PLANE_WEBHOOK_SECRET: '' })).toThrowError(
-      /Missing required setting: PLANE_WEBHOOK_SECRET/,
-    )
+    expect(() => loadConfig({ PORT: '' })).toThrowError(/Missing required setting: PORT/)
   })
 
   it('names an invalid PORT', () => {
@@ -58,12 +53,6 @@ describe('loadConfig', () => {
   it('names a non-positive FORWARD_TIMEOUT_MS', () => {
     expect(() => loadConfig({ ...base, FORWARD_TIMEOUT_MS: '0' })).toThrowError(
       /Invalid setting: FORWARD_TIMEOUT_MS must be a positive integer/,
-    )
-  })
-
-  it('names a malformed OPENHANDS_URL', () => {
-    expect(() => loadConfig({ ...base, OPENHANDS_URL: 'not-a-url' })).toThrowError(
-      /Invalid setting: OPENHANDS_URL must be an absolute URL/,
     )
   })
 
@@ -86,16 +75,167 @@ describe('loadConfig', () => {
   })
 })
 
-describe('describeConfig', () => {
-  it('reports secret presence by name and never the values', () => {
-    const safe = describeConfig(loadConfig(base))
-    expect(safe.secrets).toEqual({
-      planeWebhookSecret: true,
-      openHandsWebhookSecret: true,
+describe('lane administration settings (FR-205, Spec §16)', () => {
+  it('starts without the lane-defining variables', () => {
+    expect(() =>
+      loadConfig({
+        PORT: '8080',
+        WEBHOOK_PATH: undefined,
+        PLANE_WEBHOOK_SECRET: undefined,
+        OPENHANDS_URL: undefined,
+        OPENHANDS_WEBHOOK_SECRET: undefined,
+      } as NodeJS.ProcessEnv),
+    ).not.toThrow()
+  })
+
+  it('ignores the removed variables when an operator leaves them set', () => {
+    const config = loadConfig({
+      ...base,
+      WEBHOOK_PATH: '/plane',
+      PLANE_WEBHOOK_SECRET: 'plane-secret-value',
+      OPENHANDS_URL: 'http://upstream.test/events/plane-selfhosted',
+      OPENHANDS_WEBHOOK_SECRET: 'openhands-secret-value',
     })
-    expect(safe.openHandsHost).toBe('upstream.test')
-    expect(JSON.stringify(safe)).not.toContain('plane-secret-value')
-    expect(JSON.stringify(safe)).not.toContain('openhands-secret-value')
+    expect(config).not.toHaveProperty('webhookPath')
+    expect(config).not.toHaveProperty('planeSecret')
+    expect(config).not.toHaveProperty('openHandsUrl')
+    expect(config).not.toHaveProperty('openHandsSecret')
+  })
+
+  it('rejects a lane store path that is not absolute', () => {
+    expect(() => loadConfig({ ...base, LANE_STORE_PATH: 'lanes.json' })).toThrow(
+      'Invalid setting: LANE_STORE_PATH must be an absolute path',
+    )
+  })
+
+  it('rejects an admin path that is not a literal path', () => {
+    expect(() => loadConfig({ ...base, ADMIN_PATH: '/admin/:section' })).toThrow(
+      'Invalid setting: ADMIN_PATH must be "/"-separated segments of letters, digits and -._~ — Fastify reads ":", "*" and "{}" as route syntax',
+    )
+  })
+
+  it('rejects an admin path that collides with the health path', () => {
+    expect(() => loadConfig({ ...base, ADMIN_PATH: '/healthz' })).toThrow(
+      'Invalid setting: ADMIN_PATH must not collide with HEALTH_PATH',
+    )
+  })
+
+  it('rejects a health path that is not a path at all', () => {
+    expect(() => loadConfig({ ...base, HEALTH_PATH: 'healthz' })).toThrow(
+      'Invalid setting: HEALTH_PATH must start with "/"',
+    )
+  })
+
+  it('treats a missing catalog token as "catalog off", not a startup failure', () => {
+    const config = loadConfig({ ...base, PLANE_API_TOKEN: undefined })
+    expect(config.planeApiToken).toBeNull()
+    expect(config.planeWorkspaceSlug).toBeNull()
+    expect(config.planeApiUrl).toBeNull()
+    expect(config.planeProjectIds).toEqual([])
+  })
+
+  it('fails startup when a token is set without a workspace slug (D18)', () => {
+    expect(() =>
+      loadConfig({
+        ...base,
+        PLANE_API_URL: 'http://plane.test',
+        PLANE_API_TOKEN: 'read-key',
+        PLANE_WORKSPACE_SLUG: undefined,
+        PLANE_PROJECT_IDS: 'p1',
+      } as NodeJS.ProcessEnv),
+    ).toThrow('Missing required setting: PLANE_WORKSPACE_SLUG (required with PLANE_API_TOKEN)')
+  })
+
+  it('fails startup when a token is set with an empty project list (D18)', () => {
+    expect(() =>
+      loadConfig({
+        ...base,
+        PLANE_API_URL: 'http://plane.test',
+        PLANE_API_TOKEN: 'read-key',
+        PLANE_WORKSPACE_SLUG: 'acme',
+        PLANE_PROJECT_IDS: '',
+      }),
+    ).toThrow('Missing required setting: PLANE_PROJECT_IDS (comma-separated project ids)')
+  })
+
+  it('treats a token with no API URL as catalog off', () => {
+    const config = loadConfig({
+      ...base,
+      PLANE_API_TOKEN: 'read-key',
+      PLANE_WORKSPACE_SLUG: 'acme',
+      PLANE_PROJECT_IDS: 'p1',
+    })
+    expect(config.planeApiUrl).toBeNull()
+  })
+
+  it('rejects a catalog API URL that is not http or https', () => {
+    expect(() =>
+      loadConfig({
+        ...base,
+        PLANE_API_URL: 'ftp://plane.test',
+        PLANE_API_TOKEN: 'read-key',
+        PLANE_WORKSPACE_SLUG: 'acme',
+        PLANE_PROJECT_IDS: 'p1',
+      }),
+    ).toThrow('Invalid setting: PLANE_API_URL must use http or https')
+  })
+
+  it('trims and drops empty project ids, and drops a trailing slash from the URL', () => {
+    const config = loadConfig({
+      ...base,
+      PLANE_API_URL: 'http://plane.test/',
+      PLANE_API_TOKEN: 'read-key',
+      PLANE_WORKSPACE_SLUG: 'acme',
+      PLANE_PROJECT_IDS: ' p1 ,, p2 ',
+    })
+    expect(config.planeApiUrl).toBe('http://plane.test')
+    expect(config.planeProjectIds).toEqual(['p1', 'p2'])
+  })
+
+  it('keeps the read token out of the startup description (FR-228)', () => {
+    const described = describeConfig(
+      loadConfig({
+        ...base,
+        PLANE_API_URL: 'http://plane.test',
+        PLANE_API_TOKEN: 'read-key',
+        PLANE_WORKSPACE_SLUG: 'acme',
+        PLANE_PROJECT_IDS: 'p1,p2',
+      }),
+    )
+    expect(JSON.stringify(described)).not.toContain('read-key')
+    expect(described.catalog).toEqual({
+      configured: true,
+      apiUrl: 'http://plane.test',
+      workspaceSlug: 'acme',
+      projectIds: ['p1', 'p2'],
+    })
+  })
+
+  it('reports an unconfigured catalog in the summary', () => {
+    expect(describeConfig(loadConfig(base)).catalog).toEqual({
+      configured: false,
+      apiUrl: null,
+      workspaceSlug: null,
+      projectIds: [],
+    })
+  })
+
+  it.each([
+    ['CATALOG_REFRESH_MS', '30', 'must be between 60000 and 3600000'],
+    ['CATALOG_TIMEOUT_MS', '50', 'must be between 100 and 30000'],
+    ['STARVE_AFTER_DELIVERIES', '0', 'must be between 1 and 1000'],
+  ])('bounds %s', (name, value, fragment) => {
+    expect(() => loadConfig({ ...base, [name]: value })).toThrow(fragment)
+  })
+})
+
+describe('describeConfig', () => {
+  it('names the administration settings and never a secret', () => {
+    const safe = describeConfig(loadConfig(base))
+    expect(safe.adminPath).toBe('/admin')
+    expect(safe.laneStorePath).toBe('/data/lanes.json')
+    expect(safe).not.toHaveProperty('secrets')
+    expect(safe).not.toHaveProperty('planeSecret')
   })
 })
 

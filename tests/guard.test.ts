@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
 import { DeliveryGuard } from '../src/guard.js'
-import { testConfig, TEST_AGENT_ID } from './helpers/testConfig.js'
+import { testLaneConfig, TEST_AGENT_ID } from './helpers/testConfig.js'
 import { captureLogger } from './helpers/captureLogger.js'
 import { fakeClock } from './helpers/clock.js'
 import { LABEL_A, TICKET_A, TICKET_B, TICKET_C, v2 } from './helpers/v2payload.js'
 
-function harness(overrides: Parameters<typeof testConfig>[0] = {}) {
+function harness(overrides: Parameters<typeof testLaneConfig>[0] = {}) {
   const clock = fakeClock()
-  const guard = new DeliveryGuard(testConfig(overrides), clock.now)
+  const guard = new DeliveryGuard(testLaneConfig(overrides), clock.now)
   return { guard, clock }
 }
 
@@ -104,7 +104,7 @@ describe('FR-101 / FR-102: the seen-event store', () => {
   it('AC-127: an entry older than DEDUP_TTL_MS is gone', () => {
     const { guard, clock } = harness()
     expect(guard.evaluate(v2({ event_id: 'e1' })).outcome).toBe('forward')
-    clock.advance(testConfig().dedupTtlMs - 1)
+    clock.advance(testLaneConfig().dedupTtlMs - 1)
     expect(guard.evaluate(v2({ event_id: 'e1' }))).toMatchObject({ reason: 'duplicate-event' })
     clock.advance(2)
     expect(guard.evaluate(v2({ event_id: 'e1' })).outcome).toBe('forward')
@@ -128,7 +128,7 @@ describe('FR-101 / FR-102: the seen-event store', () => {
   it('AC-129: an entry stamped in the future is treated as expired (FR-125)', () => {
     const { guard, clock } = harness()
     guard.evaluate(v2({ event_id: 'e1' }))
-    clock.set(clock.nowMs() - testConfig().dedupTtlMs - 1)
+    clock.set(clock.nowMs() - testLaneConfig().dedupTtlMs - 1)
     expect(guard.evaluate(v2({ event_id: 'e1' })).outcome).toBe('forward')
   })
 
@@ -172,7 +172,7 @@ describe('FR-103 / AC-102: the per-ticket quiet window', () => {
   it('AC-103: after the window the next change forwards and opens a new one', () => {
     const { guard, clock } = harness()
     guard.evaluate(v2({ event_id: 'e1' }))
-    clock.advance(testConfig().quietWindowMs - 1)
+    clock.advance(testLaneConfig().quietWindowMs - 1)
     expect(guard.evaluate(v2({ event_id: 'e2' }))).toMatchObject({ reason: 'quiet-window' })
     clock.advance(2)
     expect(guard.evaluate(v2({ event_id: 'e3' })).outcome).toBe('forward')
@@ -188,7 +188,7 @@ describe('FR-103 / AC-102: the per-ticket quiet window', () => {
   it('FR-110: a duplicate opens no window', () => {
     const { guard, clock } = harness()
     guard.evaluate(v2({ event_id: 'e1' }))
-    clock.advance(testConfig().quietWindowMs + 1)
+    clock.advance(testLaneConfig().quietWindowMs + 1)
     guard.evaluate(v2({ event_id: 'e1' }))
     expect(guard.evaluate(v2({ event_id: 'e2' })).outcome).toBe('forward')
   })
@@ -199,7 +199,7 @@ describe('FR-103 / AC-102: the per-ticket quiet window', () => {
     clock.advance(5_000)
     const decision = guard.evaluate(v2({ event_id: 'late' }))
     expect(decision.windowExpiresAt?.getTime()).toBe(
-      clock.nowMs() + testConfig().quietWindowMs - 5_000,
+      clock.nowMs() + testLaneConfig().quietWindowMs - 5_000,
     )
     expect(decision.triggerEventId).toBe('opener')
   })
@@ -228,7 +228,7 @@ describe('FR-103 / AC-102: the per-ticket quiet window', () => {
   it('AC-129: a backward clock step closes an open window (FR-125)', () => {
     const { guard, clock } = harness()
     guard.evaluate(v2({ event_id: 'e1' }))
-    clock.set(clock.nowMs() - testConfig().quietWindowMs - 1)
+    clock.set(clock.nowMs() - testLaneConfig().quietWindowMs - 1)
     expect(guard.evaluate(v2({ event_id: 'e2' })).outcome).toBe('forward')
   })
 })
@@ -253,7 +253,7 @@ describe('FR-105 / AC-126: a failed forward gives its state back', () => {
   it('retract does not close a window another event owns', () => {
     const { guard, clock } = harness()
     const first = guard.evaluate(v2({ event_id: 'e1' }))
-    clock.advance(testConfig().quietWindowMs + 1)
+    clock.advance(testLaneConfig().quietWindowMs + 1)
     const second = guard.evaluate(v2({ event_id: 'e2' }))
     first.retract()
     expect(guard.evaluate(v2({ event_id: 'e3' }))).toMatchObject({ reason: 'quiet-window' })
@@ -281,14 +281,18 @@ describe('FR-117 / AC-115: the seen-event cap', () => {
     expect(guard.debugEntry('e1')).toBeUndefined()
     expect(guard.debugEntry('e4')).toBeDefined()
     // The evicted event_id is forwarded again: the cap is a memory bound, not a rule.
-    clock.advance(testConfig().quietWindowMs + 1)
+    clock.advance(testLaneConfig().quietWindowMs + 1)
     expect(guard.evaluate(v2({ event_id: 'e1', ticket: TICKET_C })).outcome).toBe('forward')
   })
 
   it('logs one guard-eviction line with evicted_count and cap', () => {
     const clock = fakeClock()
     const captured = captureLogger()
-    const guard = new DeliveryGuard(testConfig({ guardMaxEntries: 2 }), clock.now, captured.logger)
+    const guard = new DeliveryGuard(
+      testLaneConfig({ guardMaxEntries: 2 }),
+      clock.now,
+      captured.logger,
+    )
     for (const event_id of ['e1', 'e2', 'e3']) guard.evaluate(v2({ event_id }))
     expect(captured.warnLines.filter((line) => line.message === 'guard-eviction')).toEqual([
       { level: 'warn', message: 'guard-eviction', evicted_count: 1, cap: 2 },
@@ -301,7 +305,7 @@ describe('FR-117 / AC-115: the seen-event cap', () => {
     const clock = fakeClock()
     const captured = captureLogger()
     const guard = new DeliveryGuard(
-      testConfig({ guardMaxEntries: 2 }),
+      testLaneConfig({ guardMaxEntries: 2 }),
       clock.now,
       captured.logger,
       'gundle',
@@ -325,7 +329,7 @@ describe('FR-117 / AC-115: the seen-event cap', () => {
 describe('FR-120 / AC-116: guard counters', () => {
   it('counts forwards that were committed, holds per reason, and evictions', () => {
     const { guard, clock } = harness({ guardMaxEntries: 2 })
-    const afterWindow = () => clock.advance(testConfig().quietWindowMs + 1)
+    const afterWindow = () => clock.advance(testLaneConfig().quietWindowMs + 1)
     guard.evaluate(v2({ event_id: 'e1' })).commit()
     afterWindow()
     guard.evaluate(v2({ event_id: 'e2' })) // forwarded, but never committed
@@ -373,7 +377,7 @@ describe('QA: memory bounds and eviction order', () => {
       expect(guard.evaluate(v2({ event_id, ticket })).outcome).toBe('forward')
     }
     expect(guard.debugWindows()).toHaveLength(3)
-    clock.advance(testConfig().quietWindowMs + 1)
+    clock.advance(testLaneConfig().quietWindowMs + 1)
     // A delivery on a fourth ticket reclaims the three expired windows. Without the
     // sweep the map converges on one entry per ticket ever touched.
     guard.evaluate(v2({ event_id: 'w4', ticket: TICKET_D }))
@@ -383,7 +387,7 @@ describe('QA: memory bounds and eviction order', () => {
   it('FR-117: the sweep never closes a window that is still open', () => {
     const { guard, clock } = harness()
     guard.evaluate(v2({ event_id: 'w1', ticket: TICKET_A }))
-    clock.advance(testConfig().quietWindowMs - 1)
+    clock.advance(testLaneConfig().quietWindowMs - 1)
     guard.evaluate(v2({ event_id: 'w2', ticket: TICKET_B }))
     expect(guard.debugWindows().sort()).toEqual([TICKET_A, TICKET_B].sort())
     expect(guard.evaluate(v2({ event_id: 'w3', ticket: TICKET_A }))).toMatchObject({

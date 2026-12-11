@@ -211,21 +211,16 @@ describe('lane ingress', () => {
     expect(response.json()).toEqual({ error: 'unknown-path' })
   })
 
-  it('legacy mode keeps the shipped health body and the shipped log line', async () => {
+  it('a lane with no rules logs no rule fields', async () => {
+    // FR-205 removes the legacy deployment, so the shipped 4-key health body and
+    // the 13-key line are pinned once, in tests/app-shape.test.ts. What is still
+    // worth pinning here is that an unruled lane adds no rule vocabulary.
     const app = buildTestApp({})
     await post(app.app, JSON.stringify(v2({ ticket: TICKET_A })))
 
     const [line] = app.logger.deliveries
-    expect(line).not.toHaveProperty('lane')
     expect(line).not.toHaveProperty('rules_unsatisfied')
-
-    const health = (await app.app.inject({ method: 'GET', url: '/healthz' })).json()
-    expect(Object.keys(health).sort()).toEqual([
-      'consecutive_forward_failures',
-      'guard',
-      'last_upstream_status',
-      'status',
-    ])
+    expect(line).not.toHaveProperty('field_absent')
   })
 
   it('a rule drop leaves every failure counter at zero (FR-114)', async () => {

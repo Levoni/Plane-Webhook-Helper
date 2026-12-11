@@ -44,9 +44,20 @@ export class LaneCounters {
   private lastStatus: number | null = null
 
   constructor(
-    private readonly lane: Lane,
+    private lane: Lane,
     private readonly threshold: number,
   ) {}
+
+  /**
+   * FR-208: a saved edit changes the definition while the counters keep their
+   * totals, because they describe the traffic this lane has seen, not the form
+   * currently on screen. The next `observe` and the next `snapshot` read the new
+   * rules, so an edited lane's starvation signals follow the new conditions
+   * (AC-223).
+   */
+  updateLane(lane: Lane): void {
+    this.lane = lane
+  }
 
   /** Called once for every authenticated delivery that reached the rules. */
   observe(decision: RuleDecision): void {

@@ -108,30 +108,36 @@ describe('logger.delivery', () => {
 })
 
 describe('logger.startup', () => {
-  it('logs effective non-secret settings and secret presence only', () => {
+  it('logs effective non-secret settings and never a secret', () => {
     const { lines, logger } = capture()
     const config = loadConfig({
       PORT: '8080',
-      OPENHANDS_URL: 'http://upstream.test/events/plane-selfhosted',
-      PLANE_WEBHOOK_SECRET: 'super-secret-inbound',
-      OPENHANDS_WEBHOOK_SECRET: 'super-secret-outbound',
+      PLANE_API_TOKEN: 'super-secret-catalog-token',
+      PLANE_API_URL: 'https://plane.example.com/api/v1',
+      PLANE_WORKSPACE_SLUG: 'gundle',
+      PLANE_PROJECT_IDS: 'p1',
     })
     logger.startup(describeConfig(config))
     expect(lines).toHaveLength(1)
     const line = lines[0] as { level: string; message: string; config: Record<string, unknown> }
     expect(line.level).toBe('info')
     expect(line.message).toBe('startup')
-    expect(line.config.webhookPath).toBe('/plane')
     expect(line.config.healthPath).toBe('/healthz')
+    // FR-205: the lane paths and secrets are no longer settings, so the startup line
+    // reports the routes the process owns and whether a catalog is configured.
+    expect(line.config.adminPath).toBe('/admin')
+    expect(line.config.laneStorePath).toBeTruthy()
     expect(line.config.forwardTimeoutMs).toBe(5000)
     expect(line.config.maxBodyBytes).toBe(1048576)
     expect(line.config.failureThreshold).toBe(3)
-    expect(line.config.secrets).toEqual({
-      planeWebhookSecret: true,
-      openHandsWebhookSecret: true,
+    expect(line.config.catalog).toEqual({
+      configured: true,
+      apiUrl: 'https://plane.example.com/api/v1',
+      workspaceSlug: 'gundle',
+      projectIds: ['p1'],
     })
-    expect(JSON.stringify(lines)).not.toContain('super-secret-inbound')
-    expect(JSON.stringify(lines)).not.toContain('super-secret-outbound')
+    expect(line.config).not.toHaveProperty('secrets')
+    expect(JSON.stringify(lines)).not.toContain('super-secret-catalog-token')
   })
 })
 

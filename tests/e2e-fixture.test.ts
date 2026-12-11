@@ -126,6 +126,7 @@ describe('AC-018: one log line per delivery carries every FR-009 field', () => {
         'event',
         'event_id',
         'delivery_id',
+        'lane',
         'level',
         'message',
         'outcome',
@@ -137,6 +138,9 @@ describe('AC-018: one log line per delivery carries every FR-009 field', () => {
         'work_item_id',
       ].sort(),
     )
+    // FR-115 / FR-205: there is one deployment shape, so every delivery line names
+    // the lane that answered it.
+    expect(line.lane).toBe('default')
     expect(line.level).toBe('info')
     await app.app.close()
   })

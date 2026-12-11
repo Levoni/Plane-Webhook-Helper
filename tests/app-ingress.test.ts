@@ -8,6 +8,8 @@ import { buildTestApp } from './helpers/buildTestApp.js'
 import { captureLogger } from './helpers/captureLogger.js'
 import { stubFetch } from './helpers/fetchStub.js'
 import { TEST_PLANE_SECRET, TEST_UPSTREAM_URL, testConfig } from './helpers/testConfig.js'
+import { defaultTestLane } from './helpers/testLanes.js'
+import { testRegistry } from './helpers/testRegistry.js'
 
 async function fixture(name: string): Promise<Buffer> {
   return readFile(new URL(`./fixtures/${name}`, import.meta.url))
@@ -255,7 +257,13 @@ describe('raw body capture', () => {
     )
     const captured = captureLogger()
     const { fetchImpl, requests } = stubFetch()
-    const app = buildApp({ config: testConfig(), logger: captured.logger, fetchImpl })
+    const config = testConfig()
+    const app = buildApp({
+      config,
+      logger: captured.logger,
+      fetchImpl,
+      registry: testRegistry([defaultTestLane()], config, captured.logger),
+    })
     const response = await app.app.inject({
       method: 'POST',
       url: '/plane',
