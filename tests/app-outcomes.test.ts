@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises'
 
 import { describe, expect, it } from 'vitest'
 
-import type { Guard } from '../src/guard.js'
 import { signBody } from '../src/signature.js'
 import { buildTestApp } from './helpers/buildTestApp.js'
 import { withEventId } from './helpers/delivery.js'
@@ -15,9 +14,16 @@ async function fixture(name: string): Promise<Buffer> {
 }
 
 /**
- * FR-120 / Spec §15: the health body gained the nested `guard` object. Counters are
- * asserted as numbers, not values, because they are cumulative since process start.
+ * FR-115 adds a per-lane `lanes` array to the health body. These assertions pin the
+ * shipped keys and their process-wide meaning; the per-lane array is pinned in
+ * tests/app-shape.test.ts. Counters are asserted as numbers, not values, because
+ * they are cumulative since process start.
  */
+function shippedHealth(body: unknown) {
+  const { lanes: _lanes, ...shipped } = body as Record<string, unknown>
+  return shipped
+}
+
 function healthBody(status: 'ok' | 'degraded', failures: number, lastStatus: number | null) {
   return {
     status,
@@ -168,19 +174,19 @@ describe('AC-009: the health endpoint degrades', () => {
     await postDelivery(app, body)
     let health = await app.app.inject({ method: 'GET', url: '/healthz' })
     expect(health.statusCode).toBe(200)
-    expect(health.json()).toEqual(healthBody('ok', 1, 500))
+    expect(shippedHealth(health.json())).toEqual(healthBody('ok', 1, 500))
 
     // The guard would hold the redelivery as duplicate-event and it would never
     // reach the upstream, so the second failure needs its own event_id.
     await postDelivery(app, Buffer.from(withEventId(body.toString('utf8'), 'second-event'), 'utf8'))
     health = await app.app.inject({ method: 'GET', url: '/healthz' })
     expect(health.statusCode).toBe(200)
-    expect(health.json()).toEqual(healthBody('degraded', 2, 500))
+    expect(shippedHealth(health.json())).toEqual(healthBody('degraded', 2, 500))
 
     const okApp = buildTestApp({ config: { failureThreshold: 2 }, upstream: { status: 200 } })
     await postDelivery(okApp, body)
     const recovered = await okApp.app.inject({ method: 'GET', url: '/healthz' })
-    expect(recovered.json()).toEqual(healthBody('ok', 0, 200))
+    expect(shippedHealth(recovered.json())).toEqual(healthBody('ok', 0, 200))
     await app.app.close()
     await okApp.app.close()
   })
@@ -200,9 +206,10 @@ describe('AC-123: a payload with no usable event_id is held back', () => {
       reason: 'unsupported-shape',
     })
     expect(app.tracker.snapshot().consecutive_forward_failures).toBe(0)
-    // The shipped payload-warning line is unchanged: it is a warn line, not a delivery line.
+    // FR-115: a warn line about a request that reached a lane names that lane.
     expect(app.logger.lines.filter((line) => line.message === 'payload-warning')).toEqual([
       {
+        lane: 'default',
         level: 'warn',
         message: 'payload-warning',
         reason: 'event_id-missing',
@@ -248,7 +255,10 @@ describe('AC-123: a payload with no usable event_id is held back', () => {
 describe('FR-118: the guard seam', () => {
   it('a holding guard drops the delivery, acks Plane, and forwards nothing', async () => {
     const body = await fixture('plane-v2-delivery.json')
-    const stub: Guard = {
+    const app = buildTestApp()
+    // There is no injected guard any more (FR-205): the app builds one per lane, so
+    // the test replaces the lane's own guard to force a hold.
+    app.lanes[0]!.guard = {
       evaluate: () => ({
         outcome: 'hold',
         reason: 'actor-suppressed',
@@ -257,7 +267,6 @@ describe('FR-118: the guard seam', () => {
       }),
       snapshot: emptyGuardSnapshot,
     }
-    const app = buildTestApp({ guard: stub })
     const response = await postDelivery(app, body)
     expect(response.statusCode).toBe(202)
     expect(response.json()).toEqual({ accepted: true })
@@ -287,7 +296,7 @@ describe('AC-012: a restart loses nothing but the counter', () => {
 
     const second = buildTestApp()
     const health = await second.app.inject({ method: 'GET', url: '/healthz' })
-    expect(health.json()).toEqual(healthBody('ok', 0, null))
+    expect(shippedHealth(health.json())).toEqual(healthBody('ok', 0, null))
     await second.app.close()
   })
 })

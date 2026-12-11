@@ -104,14 +104,15 @@ describe('content type variants Plane actually sends', () => {
 describe('an internal fault never reaches Plane as 5xx', () => {
   it('answers 202 and counts a failure when the guard seam throws', async () => {
     const body = await fixture()
-    const app = buildTestApp({
-      guard: {
-        evaluate: () => {
-          throw new Error('guard exploded')
-        },
-        snapshot: emptyGuardSnapshot,
+    const app = buildTestApp()
+    // FR-205 removes the legacy deployment and with it the injected guard: the app
+    // builds one guard per lane, so the fault is forced on the lane's own guard.
+    app.lanes[0]!.guard = {
+      evaluate: () => {
+        throw new Error('guard exploded')
       },
-    })
+      snapshot: emptyGuardSnapshot,
+    }
     const response = await post(app, body, signBody(body, TEST_PLANE_SECRET))
     expect(response.statusCode).toBe(202)
     expect(app.requests).toHaveLength(0)
@@ -177,22 +178,14 @@ describe('route rejections are logged with their reason', () => {
 })
 
 describe('configuration refuses unsafe values', () => {
-  const base = {
-    PORT: '8080',
-    OPENHANDS_URL: 'http://openhands.internal/api/automation/v1/events/org/plane-selfhosted',
-    PLANE_WEBHOOK_SECRET: 'plane-secret',
-    OPENHANDS_WEBHOOK_SECRET: 'openhands-secret',
-  }
+  // FR-205: the lane-defining variables are gone, so PORT is the only required
+  // setting. A lane's destination is validated by parseLane, and that rule is
+  // pinned in tests/lanes.test.ts:60.
+  const base = { PORT: '8080' }
 
   function load(overrides: Record<string, string>): unknown {
     return loadConfig({ ...base, ...overrides })
   }
-
-  it('rejects a non-http upstream scheme', () => {
-    expect(() => load({ OPENHANDS_URL: 'ftp://openhands.internal/plane' })).toThrow(
-      'OPENHANDS_URL must use http or https',
-    )
-  })
 
   it('rejects a forward timeout longer than Plane waits', () => {
     expect(() => load({ FORWARD_TIMEOUT_MS: '60000' })).toThrow(
@@ -207,7 +200,7 @@ describe('configuration refuses unsafe values', () => {
   })
 
   it('rejects a route that is not a path', () => {
-    expect(() => load({ WEBHOOK_PATH: 'plane' })).toThrow('WEBHOOK_PATH must start with "/"')
+    expect(() => load({ ADMIN_PATH: 'admin' })).toThrow('ADMIN_PATH must start with "/"')
     expect(() => load({ HEALTH_PATH: 'healthz' })).toThrow('HEALTH_PATH must start with "/"')
   })
 
@@ -215,7 +208,7 @@ describe('configuration refuses unsafe values', () => {
     expect(loadConfig({ ...base })).toMatchObject({
       forwardTimeoutMs: 5000,
       maxBodyBytes: 1048576,
-      webhookPath: '/plane',
+      adminPath: '/admin',
       healthPath: '/healthz',
     })
   })
