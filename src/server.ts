@@ -1,26 +1,9 @@
-import { readFileSync } from 'node:fs'
-
 import { buildApp } from './app.js'
-import { type HandlerConfig, ConfigError, describeConfig, loadConfig } from './config.js'
+import { describeConfig, loadConfig } from './config.js'
 import { createFetchAdapter } from './fetch-adapter.js'
-import { type Lane, describeLane, parseLanes } from './lanes.js'
+import { LaneStore } from './lane-store.js'
+import { describeLane } from './lanes.js'
 import { createLogger } from './logging.js'
-
-/**
- * Reads the lane store. Task 5 replaces this with the store module, which owns
- * the atomic write path; until then the startup read stays here so the process
- * still refuses to start on a store it cannot trust.
- */
-function readLanes(config: HandlerConfig): Lane[] {
-  let raw: string
-  try {
-    raw = readFileSync(config.laneStorePath, 'utf8')
-  } catch {
-    throw new ConfigError(`Lane store could not be read: ${config.laneStorePath}`)
-  }
-  // The caller owns the routes, so it knows which paths a lane may not take.
-  return parseLanes(raw, [config.healthPath, config.adminPath])
-}
 
 function main(): void {
   const config = loadConfig(process.env)
@@ -34,7 +17,10 @@ function main(): void {
 
   // A lane carries two secrets, and neither may reach stdout (FR-125), which is
   // why describeLane — destination and shape, never a secret — does the pairing.
-  const lanes = readLanes(config)
+  // No store file is not an error: it is an empty deployment (FR-203), and the
+  // operator's first act is to open the screen and create the first lane.
+  const store = new LaneStore(config.laneStorePath, config)
+  const lanes = store.load()
   logger.info('lanes-loaded', { count: lanes.length, lanes: lanes.map(describeLane) })
 
   const { app, tracker } = buildApp({

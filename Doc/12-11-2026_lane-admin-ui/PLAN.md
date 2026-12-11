@@ -955,16 +955,23 @@ git commit -m "feat: give lanes a stable id, length caps, and reserved-path chec
 
 ---
 
-## Task 4: The lane store
+## Task 4: The lane store — **DONE**
 
 FR-202, FR-203, FR-204, FR-217 (store side), §8 "written atomically", §14 "store present but unparseable → refuse to start", AC-217.
+
+> **Done.** Two corrections to the code as written in the steps:
+>
+> - `toJson` as planned spread the `Lane` object, which serialises the **code** field names `openHandsUrl` / `openHandsSecret`. `parseLanes` accepts the **document** names `openhandsUrl` / `openhandsSecret`, so `save()` failed its own round trip with `unknown field in a lane record`. `toJson` now maps the names explicitly through a `LaneJson` interface, and also drops `starveAfter` (FR-234) without the destructure trick. The name mismatch (`Lane.openHandsUrl` vs `openhandsUrl` in the file) is documented at the mapping.
+> - The temp-file assertion `expect(dir).not.toContain('lanes.json.tmp')` tested the directory *path string* and could never fail. It now reads the directory: `expect(readdirSync(dir).filter((name) => name.includes('.tmp'))).toEqual([])`.
+>
+> `src/server.ts` was switched from the interim `readLanes(config)` written in Task 3 to `new LaneStore(config.laneStorePath, config).load()`, which also makes a missing store file a valid empty deployment (FR-203) instead of a startup error. `src/app.ts` still throws `ConfigError('a deployment must declare at least one lane')` for an empty list — Task 8's registry removes that, and until then an empty store cannot actually serve traffic.
 
 **Files:**
 
 - Create: `src/lane-store.ts`
 - Create: `tests/lane-store.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/lane-store.test.ts`. This is a storage boundary, so it uses the real filesystem in a temp directory — a fake would test the fake.
 
@@ -1098,7 +1105,7 @@ function laneJson(overrides: Record<string, unknown> = {}) {
 }
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 ```bash
 npx vitest run tests/lane-store.test.ts
@@ -1106,7 +1113,7 @@ npx vitest run tests/lane-store.test.ts
 
 Expected: `Cannot find module '../src/lane-store.js'`.
 
-- [ ] **Step 3: Write the store**
+- [x] **Step 3: Write the store**
 
 Create `src/lane-store.ts`:
 
@@ -1224,7 +1231,7 @@ function toJson(lane: Lane): Omit<Lane, 'starveAfter'> {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 ```bash
 npx vitest run tests/lane-store.test.ts
@@ -1232,7 +1239,7 @@ npx vitest run tests/lane-store.test.ts
 
 Expected: `Tests 13 passed`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 npm run format && npm run lint
