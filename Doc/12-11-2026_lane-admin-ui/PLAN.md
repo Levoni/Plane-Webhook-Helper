@@ -3101,13 +3101,14 @@ git commit -m "feat: stop forwarding for a lane whose Plane condition no longer 
 ## Task 10: The form token
 
 FR-236, AC-224, decision D17. Small enough to be one file and one test file.
+> **Done.** Two corrections: the plan's `accepts a value it issued` test asserted `expect(true).toBe(true)` — it proved nothing, so it now asserts `accept(token) === true`; and `accept` as written did not narrow `undefined` out of `string | null | undefined` (tsc error), so the guard is `typeof token !== 'string'`. 8 tests, not 7.
 
 **Files:**
 
 - Create: `src/admin/form-token.ts`
 - Create: `tests/admin-form-token.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 import { describe, expect, it } from 'vitest'
@@ -3158,7 +3159,7 @@ describe('FormTokens (FR-236)', () => {
 })
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 ```bash
 npx vitest run tests/admin-form-token.test.ts
@@ -3166,7 +3167,7 @@ npx vitest run tests/admin-form-token.test.ts
 
 Expected: `Cannot find module '../src/admin/form-token.js'`.
 
-- [ ] **Step 3: Write the module**
+- [x] **Step 3: Write the module**
 
 Create `src/admin/form-token.ts`:
 
@@ -3210,7 +3211,7 @@ export class FormTokens {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 ```bash
 npx vitest run tests/admin-form-token.test.ts
@@ -3218,7 +3219,7 @@ npx vitest run tests/admin-form-token.test.ts
 
 Expected: `Tests 7 passed`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 npm run format && npm run lint
