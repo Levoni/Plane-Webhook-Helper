@@ -40,6 +40,20 @@ function allowed(): RuleDecision {
   return { allow: true, unsatisfied: [], fieldAbsent: [] }
 }
 
+/** A delivery the rules cannot read: allowed here, left to the shipped guard. */
+function unreadable(): RuleDecision {
+  return { allow: true, unsatisfied: [], fieldAbsent: [], unreadable: true }
+}
+
+const twoRuleLane = {
+  ...lane,
+  rules: [
+    { type: 'label' as const, ids: [LABEL_ID] },
+    { type: 'state' as const, ids: [STATE_ID] },
+  ],
+  starveAfter: 4,
+}
+
 describe('LaneCounters', () => {
   it('starts clean', () => {
     const counters = new LaneCounters(lane, 3)
@@ -53,6 +67,35 @@ describe('LaneCounters', () => {
       consecutive_forward_failures: 0,
       last_upstream_status: null,
     })
+  })
+
+  // FR-116: comment, attachment and other unreadable deliveries arrive constantly
+  // in production — the shipped guard already counts them as `unsupported-shape`
+  // holds. If they counted as rule matches, both starvation signals would be
+  // buried and `rule_signals` would report phantom matches to the operator.
+  it('does not count a delivery the rules could not read as a rule match (FR-116)', () => {
+    const counters = new LaneCounters(twoRuleLane, 3)
+    for (let attempt = 0; attempt < 6; attempt += 1) counters.observe(unreadable())
+
+    const body = counters.snapshot()
+    expect(body.state).toBe('ok')
+    expect(body.deliveries_seen).toBe(6)
+    expect(body.rule_signals).toEqual([
+      { type: 'label', ids_seen: 0, matched: 0 },
+      { type: 'state', ids_seen: 0, matched: 0 },
+    ])
+  })
+
+  // The same unreadable traffic must not rescue a lane whose rules never match
+  // together: that is signal 2, and it is the louder of the two.
+  it('keeps an unsatisfiable lane flagged while unreadable traffic arrives (FR-116)', () => {
+    const counters = new LaneCounters(twoRuleLane, 3)
+    counters.observe({ allow: false, unsatisfied: ['state'], fieldAbsent: [] })
+    counters.observe({ allow: false, unsatisfied: ['label'], fieldAbsent: [] })
+    counters.observe({ allow: false, unsatisfied: ['state'], fieldAbsent: [] })
+    for (let attempt = 0; attempt < 4; attempt += 1) counters.observe(unreadable())
+
+    expect(counters.snapshot().state).toBe('unsatisfiable')
   })
 
   it('counts a rule drop without touching the failure counter', () => {

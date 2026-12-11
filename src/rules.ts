@@ -6,8 +6,16 @@ export interface RuleDecision {
   allow: boolean
   /** Rule types whose values were present but did not match. */
   unsatisfied: RuleType[]
-  /** Rule types whose payload field the delivery did not carry (FR-119). */
+  /** Rule types whose payload field the delivery did not carry (FR-109, FR-119). */
   fieldAbsent: RuleType[]
+  /**
+   * Set only on the defer path, where the envelope is one the rules cannot read
+   * (`identity.shapeOk === false`). Such a delivery is allowed here and left to
+   * the shipped guard, and it is NOT evidence about any rule: counting it as a
+   * match would bury both FR-116 starvation signals under a stream of comment
+   * events. Absent means the rules did read the payload.
+   */
+  unreadable?: boolean
 }
 
 /** The payload field each rule type reads (Spec §8). A lookup object, not a conditional chain. */
@@ -44,7 +52,7 @@ function fieldOf(payload: JsonObject, field: string, actorId: string | null): un
  */
 export function evaluateRules(rules: LaneRule[], payload: JsonObject): RuleDecision {
   const identity = extractIdentity(payload)
-  if (!identity.shapeOk) return { allow: true, unsatisfied: [], fieldAbsent: [] }
+  if (!identity.shapeOk) return { allow: true, unsatisfied: [], fieldAbsent: [], unreadable: true }
 
   const unsatisfied: RuleType[] = []
   const fieldAbsent: RuleType[] = []

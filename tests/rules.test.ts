@@ -100,12 +100,15 @@ describe('evaluateRules', () => {
     expect(evaluateRules([actorRule], updated).unsatisfied).toEqual(['actor'])
   })
 
+  // FR-122 plus FR-116: an envelope the rules cannot read is deferred to the shipped
+  // guard, and `unreadable` tells the lane counters it is NOT evidence about a rule.
   it('defers a malformed envelope to the guard, reporting nothing (FR-122)', () => {
     const shapeB = { event: 'issue', action: 'updated', data: { labels: [] } }
     expect(evaluateRules([labelRule], shapeB)).toEqual({
       allow: true,
       unsatisfied: [],
       fieldAbsent: [],
+      unreadable: true,
     })
     const unknownEntity = {
       version: 'v2',
@@ -117,6 +120,41 @@ describe('evaluateRules', () => {
     expect(evaluateRules([labelRule], unknownEntity)).toEqual({
       allow: true,
       unsatisfied: [],
+      fieldAbsent: [],
+      unreadable: true,
+    })
+    // A well-shaped delivery carries no such flag, so the counters keep counting.
+    expect(evaluateRules([labelRule], delivery({ label_ids: [LABEL_ID] }))).toEqual({
+      allow: true,
+      unsatisfied: [],
+      fieldAbsent: [],
+    })
+  })
+
+  // FR-106 / AC-3: the "any one of them appears" branch is a RULE-SIDE list,
+  // which no single-id fixture in this suite exercises.
+  it('a rule holding several ids passes on any single match (FR-106, AC-3)', () => {
+    const anyOf = { type: 'label' as const, ids: [NO_MATCH, LABEL_ID] }
+    expect(evaluateRules([anyOf], delivery({ label_ids: [LABEL_ID] })).allow).toBe(true)
+    const noneOf = { type: 'label' as const, ids: [NO_MATCH, OTHER_LABEL] }
+    expect(evaluateRules([noneOf], delivery({ label_ids: [LABEL_ID] }))).toEqual({
+      allow: false,
+      unsatisfied: ['label'],
+      fieldAbsent: [],
+    })
+  })
+
+  // FR-110: Plane puts the old values in `data.previous_attributes`. A label or
+  // state that was just REMOVED must not keep forwarding, so the rule engine
+  // reads the delivery as it is now and never looks at the previous value.
+  it('reads current values only — previous_attributes is never consulted (FR-110)', () => {
+    const payload = delivery({
+      state_id: NO_MATCH,
+      previous_attributes: { state_id: STATE_ID },
+    })
+    expect(evaluateRules([stateRule], payload)).toEqual({
+      allow: false,
+      unsatisfied: ['state'],
       fieldAbsent: [],
     })
   })

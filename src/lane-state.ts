@@ -51,6 +51,12 @@ export class LaneCounters {
   /** Called once for every authenticated delivery that reached the rules. */
   observe(decision: RuleDecision): void {
     this.seen += 1
+    // FR-116: a delivery whose envelope the rules could not read — a comment,
+    // an attachment, anything the shipped guard would hold as `unsupported-shape`
+    // — is not evidence about a rule. Counting it as a match would bury both
+    // starvation signals under a stream of such events, which is the normal case
+    // in production, not a corner case.
+    if (decision.unreadable === true) return
     const unsatisfied = new Set(decision.unsatisfied)
     const absent = new Set(decision.fieldAbsent)
     for (const rule of this.lane.rules) this.countRule(rule, unsatisfied, absent)
