@@ -1,4 +1,4 @@
-import type { FetchLike, UpstreamRequest } from '../../src/forwarder.js'
+import type { FetchLike, UpstreamRequest, UpstreamResponse } from '../../src/forwarder.js'
 
 export interface CapturedRequest {
   url: string
@@ -17,6 +17,27 @@ export interface StubOptions {
   delayMs?: number
 }
 
+/** Resolve only after `delayMs`, aborting on the request signal like a real socket would. */
+async function applyDelay(init: UpstreamRequest, delayMs: number): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(), delayMs)
+    init.signal.addEventListener('abort', () => {
+      clearTimeout(timer)
+      const abortError = new Error('This operation was aborted')
+      abortError.name = 'TimeoutError'
+      reject(abortError)
+    })
+  })
+}
+
+function respondWith(options: StubOptions): UpstreamResponse {
+  return {
+    status: options.status ?? 200,
+    text: async () => options.body ?? '',
+    ...(options.headers ? { headers: options.headers } : {}),
+  }
+}
+
 /**
  * Stands in for OpenHands. Records the exact bytes and headers the handler sent,
  * which is what AC-014 (signature over transmitted bytes) and AC-017 (outbound
@@ -33,22 +54,37 @@ export function stubFetch(options: StubOptions = {}) {
       body: Buffer.from(init.body),
     })
     if (options.error !== undefined) throw options.error
-    if (options.delayMs !== undefined) {
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => resolve(), options.delayMs)
-        init.signal.addEventListener('abort', () => {
-          clearTimeout(timer)
-          const abortError = new Error('This operation was aborted')
-          abortError.name = 'TimeoutError'
-          reject(abortError)
-        })
-      })
+    if (options.delayMs !== undefined) await applyDelay(init, options.delayMs)
+    return respondWith(options)
+  }
+
+  return { fetchImpl, requests }
+}
+
+/**
+ * Per-URL responses. A two-lane deployment needs one lane's upstream to fail
+ * while the other's succeeds, which one StubOptions cannot express.
+ */
+export function stubFetchByUrl(responses: Record<string, StubOptions>) {
+  const requests: CapturedRequest[] = []
+
+  const fetchImpl: FetchLike = async (url, init: UpstreamRequest) => {
+    requests.push({
+      url,
+      method: init.method,
+      headers: init.headers,
+      body: Buffer.from(init.body),
+    })
+    const options = responses[url]
+    if (options === undefined) {
+      // A lane pointed at a destination this test never declared would otherwise
+      // be answered with a silent 200, which is exactly the misrouting a two-lane
+      // test exists to catch.
+      throw new Error(`stubFetchByUrl: no upstream configured for ${url}`)
     }
-    return {
-      status: options.status ?? 200,
-      text: async () => options.body ?? '',
-      ...(options.headers ? { headers: options.headers } : {}),
-    }
+    if (options.error !== undefined) throw options.error
+    if (options.delayMs !== undefined) await applyDelay(init, options.delayMs)
+    return respondWith(options)
   }
 
   return { fetchImpl, requests }

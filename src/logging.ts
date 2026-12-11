@@ -35,6 +35,12 @@ export interface DeliveryRecord {
    */
   window_expires_at?: string
   trigger_event_id?: string
+  /** Lanes mode only: which lane answered, and why its rules rejected the delivery.
+   * Absent in legacy mode so the shipped 13-key line (tests/e2e-fixture.test.ts:123-139)
+   * still holds. */
+  lane?: string
+  rules_unsatisfied?: string[]
+  field_absent?: string[]
   body?: unknown
 }
 

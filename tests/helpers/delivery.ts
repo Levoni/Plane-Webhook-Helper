@@ -12,11 +12,11 @@ export function signed(body: Buffer | string, secret: string = TEST_PLANE_SECRET
 export async function post(
   app: FastifyInstance,
   body: Buffer | string,
-  options: { secret?: string; headers?: Record<string, string> } = {},
+  options: { secret?: string; path?: string; headers?: Record<string, string> } = {},
 ) {
   return app.inject({
     method: 'POST',
-    url: '/plane',
+    url: options.path ?? '/plane',
     payload: body,
     headers: {
       ...JSON_HEADERS,

@@ -11,6 +11,13 @@ this deployment (automation service `https://openhands.lsvelocity.org`, DB
 > execution log) and `src/` in this repository. Plane is not yet repointed at it;
 > the cutover steps, including the OpenHands source-secret rotation, are in
 > Spec.md §17.
+>
+> With lanes configured (`LANES_FILE`, see `README.md`), the one row per org
+> below becomes one row per lane: each Plane webhook points at that lane's own
+> inbound path (`/plane/gundle`, `/plane/ops`, …) and is verified with that
+> lane's own secret before the handler re-signs the delivery for that lane's
+> OpenHands destination. The payload shapes, the ingestion path, and everything
+> this document records about Plane's side are unchanged by lanes.
 
 ## 1. The configured webhook
 

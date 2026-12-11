@@ -46,7 +46,7 @@ export class ConfigError extends Error {
   }
 }
 
-function required(env: NodeJS.ProcessEnv, name: string): string {
+export function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name]
   if (value === undefined || value === '') {
     throw new ConfigError(`Missing required setting: ${name}`)

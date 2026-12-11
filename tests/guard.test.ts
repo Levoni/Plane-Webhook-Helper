@@ -295,6 +295,23 @@ describe('FR-117 / AC-115: the seen-event cap', () => {
     ])
   })
 
+  it('FR-115: a lanes deployment names the lane that is losing dedup state', () => {
+    // Each lane owns a guard, so cap thrashing is a per-lane problem: an operator
+    // reading guard-eviction has to know which lane to resize.
+    const clock = fakeClock()
+    const captured = captureLogger()
+    const guard = new DeliveryGuard(
+      testConfig({ guardMaxEntries: 2 }),
+      clock.now,
+      captured.logger,
+      'gundle',
+    )
+    for (const event_id of ['e1', 'e2', 'e3']) guard.evaluate(v2({ event_id }))
+    expect(captured.warnLines.filter((line) => line.message === 'guard-eviction')).toEqual([
+      { level: 'warn', message: 'guard-eviction', evicted_count: 1, cap: 2, lane: 'gundle' },
+    ])
+  })
+
   it('FR-117: the seen cap never evicts an unexpired window', () => {
     const { guard } = harness({ guardMaxEntries: 1 })
     guard.evaluate(v2({ event_id: 'e1', ticket: TICKET_A }))
