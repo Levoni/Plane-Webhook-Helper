@@ -2468,20 +2468,43 @@ git push -u origin feat/lane-filtering
 gh pr create --fill
 ```
 
+### QA review ledger
+
+**Pass 1** (against the tree at `4e59427` plus unstaged work): 0 critical, 3 high, 5 medium, 4 low. Verdict: not PR-able. Every high and medium is now resolved or accepted with rationale:
+
+| Finding | Resolution |
+| --- | --- |
+| high — fixes existed only unstaged; `scratch-route.ts` in the tree | Committed as `cfe7e69`, `ecd80db`, `4a5ecd5`, `a796483`, `c6dffff`; scratch file deleted. Tree verified clean before pass 2. |
+| high — lane path accepted Fastify route syntax (`:x`, `*`, `{*rest}`), so one lane served paths no lane declares and a wildcard crashed startup with an unattributed Error | `src/lanes.ts` `LANE_PATH_PATTERN` + `validatePath` (commits `cfe7e69`); tests in `tests/lanes.test.ts` |
+| high — `shapeOk === false` deliveries inflated `idsSeen`/`matched`/`allSatisfied`, burying both FR-116 starvation signals | `RuleDecision.unreadable` on the defer path (`src/rules.ts`), counters skip every rule signal (`src/lane-state.ts`), commit `ecd80db`; proofs in `tests/lane-state.test.ts` |
+| medium — `.`/`..` path segments passed validation, registered an unreachable route, bypassed the `HEALTH_PATH` collision guard | `DOT_SEGMENT` check in `validatePath` |
+| medium — unknown keys in a lane record were ignored, so `rule` for `rules` turned a filtered lane into a pass-through lane | `rejectUnknownFields` in `parseLane` (`src/lanes.ts`) |
+| medium — FR-115: ingress rejections (401/415/400/413/405) for a lane path named no lane | `DeliveryLine` + `baseOf(request, startedAt, lane)` refactor, commit `4a5ecd5`; asserted in `tests/app-lanes.test.ts` |
+| medium — lane-destination uniqueness was an exact-string compare (`/x` vs `/x/`, host case) | `destinationKey()` in `src/lanes.ts`; `it.each` in `tests/lanes.test.ts` |
+| medium — Spec §14 claimed a verification failure moves the lane's failure counter | Spec corrected (`c6dffff`): the shipped handler never moves it, which is what keeps a 401 storm from turning a healthy lane `degraded` (FR-118) |
+| **accepted** — the process-wide `FailureTracker` still feeds the top-level `consecutive_forward_failures`/`status`, so interleaved failures across lanes can read `degraded` while no single lane is | Rationale: FR-118 requires the shipped top-level keys keep their process-wide meaning, `lanes[]` carries the per-lane truth that FR-114 and FR-117 need, and the FR-114 direction that matters (any degraded lane ⇒ overall degraded) still holds because a lane's consecutive failures are a subset of the process count. Documented in `README.md`. |
+| **accepted** — `404` for an unregistered path vs `401` for a lane path is a lane-path enumeration oracle | Rationale: lane paths are configured in Plane's own webhook UI and are not secret; the shipped handler already exposed the single path this way. |
+| low — `rules_unsatisfied` is empty on a field-absent drop | Spec FR-112 reworded (`c6dffff`): the two arrays together name every failed rule, and FR-119 requires the distinction. |
+| low — Spec §14/FR-101 wording | Corrected in `c6dffff`. |
+
+**Pass 2** (against the committed tree, HEAD `c6dffff`): pending — see the counts below once it lands.
+
+Gate at HEAD: `npx vitest run` 22 files / 303 tests green; `npx tsc --noEmit` clean; `npx eslint .` clean; `npx prettier --check .` clean; coverage 96.27 statements / 93.31 branches / 97.24 functions / 96.68 lines, all ≥ 85%.
+
 ---
 
 ## Self-review checklist
 
 Before the PR, confirm each of these against the diff, not against this plan:
 
-- [ ] `git diff --stat origin/HEAD...HEAD` shows no change to `src/forwarder.ts`, `src/guard.ts` (beyond `aggregateGuardSnapshot`), `src/identity.ts`, `src/payload.ts`, or `src/signature.ts`.
-- [ ] No existing test file was edited. `git diff --name-only origin/HEAD...HEAD -- tests/` lists only new files and the three helpers (`buildTestApp.ts`, `delivery.ts`, `fetchStub.ts`).
-- [ ] Every new log field is optional and absent in legacy mode; the 13-key forwarded line and the 4-key health body still hold in legacy mode.
-- [ ] No secret appears in any log line, error message, or health body (`grep -rn "planeSecret\|openHandsSecret" src/` — every hit is a read, never a log argument).
-- [ ] Each lane's `DeliveryGuard` is constructed with `configFor(lane, config)`, not with the process config.
-- [ ] `HOLD_REASONS` is unchanged; lane-rule drops use the existing `dropped(rule)` outcome.
-- [ ] Every function in the diff has cyclomatic complexity ≤ 10 (`npx eslint src --max-errors 0` proves it).
-- [ ] `LANES_FILE` validation errors name the lane and the field, and never echo a secret value.
+- [x] `git diff --stat origin/HEAD...HEAD` shows no change to `src/forwarder.ts`, `src/guard.ts` (beyond `aggregateGuardSnapshot`), `src/identity.ts`, `src/payload.ts`, or `src/signature.ts`. — the name-only diff lists `app.ts, config.ts, guard.ts, lane-state.ts, lanes.ts, logging.ts, rules.ts, server.ts` only.
+- [x] No existing test file was edited. `git diff --name-only origin/HEAD...HEAD -- tests/` lists only new files and the three helpers (`buildTestApp.ts`, `delivery.ts`, `fetchStub.ts`). — `fetchStub.ts` is the only pre-existing file touched, and only to make `stubFetchByUrl` throw for an unconfigured URL.
+- [x] Every new log field is optional and absent in legacy mode; the 13-key forwarded line and the 4-key health body still hold in legacy mode. — pinned by `tests/app-legacy-shape.test.ts`.
+- [x] No secret appears in any log line, error message, or health body (`grep -rn "planeSecret\|openHandsSecret" src/` — every hit is a read, never a log argument). — the only non-read hit is the `LANE_FIELDS` name list in `src/lanes.ts:96`.
+- [x] Each lane's `DeliveryGuard` is constructed with `configFor(lane, config)`, not with the process config. — `src/app.ts:164`.
+- [x] `HOLD_REASONS` is unchanged; lane-rule drops use the existing `dropped(rule)` outcome.
+- [x] Every function in the diff has cyclomatic complexity ≤ 10 — `npx eslint .` exits 0.
+- [x] `LANES_FILE` validation errors name the lane and the field, and never echo a secret value. — `tests/lanes.test.ts` asserts the message shape and that a planted secret value is absent from it.
 
 ## Execution handoff
 
