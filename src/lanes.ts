@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import type { HandlerConfig } from './config.js'
 import { ConfigError } from './config.js'
+import { pathRuleFailure } from './literal-path.js'
 
 // Lane validation failures are ConfigErrors: the process refuses to start.
 export { ConfigError } from './config.js'
@@ -27,17 +28,6 @@ export interface Lane {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MIN_SECRET_LENGTH = 16
-// A lane path is handed to Fastify as a ROUTE PATTERN, so it must be a literal
-// path. ":name", "*", "?", "{}" and "()" register a PARAMETERIZED route: a typo
-// in LANES_FILE would swallow another lane's deliveries and forward them to this
-// lane's OpenHands organisation, and a bare wildcard makes Fastify throw a raw
-// Error at startup that names neither lane nor field (FR-102). "." and ".."
-// segments are worse still: Fastify normalises the REQUEST path, so the lane is
-// unreachable at every spelling and slips past the HEALTH_PATH collision check.
-// The accepted alphabet is the one Plane's own webhook paths use: "/"-separated
-// segments of letters, digits and -._~, with no empty or trailing segment.
-const LANE_PATH_PATTERN = /^\/[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*$/
-const DOT_SEGMENT = /(^|\/)\.{1,2}(\/|$)/
 export const DEFAULT_STARVE_AFTER = 20
 
 /** Every validation failure names the lane and the field (FR-102). */
@@ -67,26 +57,15 @@ function requireSecret(record: Record<string, unknown>, field: string, lane: str
 }
 
 /**
- * A lane path is a Fastify route pattern, so it has to be a literal path.
+ * A lane path is a Fastify route pattern, so it has to be a literal path. The
+ * rule and its reasoning live in src/literal-path.ts, which src/config.ts also
+ * uses for ADMIN_PATH. Lane failures keep the `lane "<name>" — <field>: …` shape.
  * Split out of parseLane to keep the decision seam readable and under the
  * complexity budget.
  */
 function validatePath(name: string, path: string): void {
-  if (!path.startsWith('/')) fail(name, 'path', 'must start with "/"')
-  if (!LANE_PATH_PATTERN.test(path)) {
-    fail(
-      name,
-      'path',
-      'must be "/"-separated segments of letters, digits and -._~ — Fastify reads ":", "*" and "{}" as route syntax',
-    )
-  }
-  if (DOT_SEGMENT.test(path)) {
-    fail(
-      name,
-      'path',
-      'must not contain "." or ".." — Fastify normalises the request path, so the lane would be unreachable',
-    )
-  }
+  const failure = pathRuleFailure(path)
+  if (failure !== null) fail(name, 'path', failure)
 }
 
 /** The keys a lane record may carry. Anything else is a typo (FR-102). */
