@@ -5,10 +5,15 @@ import Fastify, {
   type FastifyRequest,
 } from 'fastify'
 
+import { ConfigError } from './config.js'
 import type { HandlerConfig } from './config.js'
 import { FailureTracker } from './failure-tracker.js'
+import { aggregateGuardSnapshot, type Guard, type GuardDecision } from './guard.js'
+import { DeliveryGuard } from './guard.js'
+import { LaneCounters } from './lane-state.js'
+import { configFor, defaultLane, type Lane } from './lanes.js'
+import { evaluateRules, type RuleDecision } from './rules.js'
 import { forwardPayload, type FetchLike, type ForwardResult } from './forwarder.js'
-import { DeliveryGuard, type Guard } from './guard.js'
 import type { Logger, UpstreamSummary } from './logging.js'
 import { deliveryIds, eventIdProblem, parsePayload } from './payload.js'
 import { verifyPlaneSignature } from './signature.js'
@@ -20,12 +25,27 @@ export interface AppDeps {
   tracker?: FailureTracker
   guard?: Guard
   now?: () => Date
+  /** Declared lanes. Absent means the shipped single-lane deployment. */
+  lanes?: Lane[]
+}
+
+/** One lane's live state: its own guard (dedup + quiet window) and its own counters. */
+export interface LaneRuntime {
+  lane: Lane
+  guard: Guard
+  counters: LaneCounters
 }
 
 export interface AppHandles {
   app: FastifyInstance
   tracker: FailureTracker
+  /**
+   * Retained from the shipped shape: tests/app-guard.test.ts:230 does `instanceof`
+   * on it, and `instanceof` will not accept a nullable operand. In a lanes
+   * deployment this is the first lane's guard; read per-lane state from `lanes`.
+   */
   guard: Guard
+  lanes: LaneRuntime[]
 }
 
 interface DeliveryBase {
@@ -41,9 +61,16 @@ interface DeliveryBase {
 export function buildApp(deps: AppDeps): AppHandles {
   const tracker = deps.tracker ?? new FailureTracker(deps.config.failureThreshold)
   const now = deps.now ?? (() => new Date())
-  // One clock for the whole pipeline: the guard's window arithmetic and the log
-  // timestamps must agree.
-  const guard = deps.guard ?? new DeliveryGuard(deps.config, now, deps.logger)
+  // Lanes mode is opt-in. Without it the app is the shipped single-lane handler:
+  // same health body, same log line, and an injected guard still honoured.
+  const lanesMode = deps.lanes !== undefined
+  const lanes = (deps.lanes ?? [defaultLane(deps.config)]).map((lane) =>
+    laneRuntime(lane, deps, now, lanesMode),
+  )
+  const primary = lanes[0]
+  if (primary === undefined) {
+    throw new ConfigError('LANES_FILE must declare at least one lane')
+  }
   // Requests that passed signature verification. Anything that goes wrong after
   // that point is Plane's problem to answer with 2xx, never a 5xx (Spec §7).
   const authenticated = new WeakSet<FastifyRequest>()
@@ -65,20 +92,13 @@ export function buildApp(deps: AppDeps): AppHandles {
     done(null, body)
   })
 
-  app.get(deps.config.healthPath, async (_request, reply) => {
-    return reply.code(200).send({ ...tracker.snapshot(), guard: guard.snapshot() })
-  })
-
-  app.route({
-    method: ['GET', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    url: deps.config.webhookPath,
-    handler: async (request, reply) =>
-      rejectRequest(deps, request, reply, 405, 'method-not-allowed'),
-  })
-
-  app.post(deps.config.webhookPath, async (request, reply) =>
-    handleDelivery(deps, tracker, guard, now, authenticated, request, reply),
+  app.get(deps.config.healthPath, async (_request, reply) =>
+    reply.code(200).send(healthBody(tracker, lanes, lanesMode)),
   )
+
+  for (const entry of lanes) {
+    registerLane(app, deps, tracker, entry, now, authenticated)
+  }
 
   app.setNotFoundHandler(async (request, reply) =>
     rejectRequest(deps, request, reply, 404, 'unknown-path'),
@@ -109,6 +129,7 @@ export function buildApp(deps: AppDeps): AppHandles {
       return reply.code(400).send({ error: 'unhandled-error' })
     }
     tracker.recordFailure(null)
+    laneForPath(lanes, request.url)?.counters.recordInternalFailure()
     deps.logger.delivery({
       ...base,
       outcome: 'dropped(internal)',
@@ -119,13 +140,67 @@ export function buildApp(deps: AppDeps): AppHandles {
     return reply.code(202).send({ accepted: false })
   })
 
-  return { app, tracker, guard }
+  return { app, tracker, guard: primary.guard, lanes }
+}
+
+function laneRuntime(lane: Lane, deps: AppDeps, now: () => Date, lanesMode: boolean): LaneRuntime {
+  // One clock for the whole pipeline: the guard's window arithmetic and the log
+  // timestamps must agree. An injected guard belongs to the legacy deployment —
+  // one guard cannot serve N lanes without sharing their dedup state (Spec §9).
+  const injected = lanesMode ? undefined : deps.guard
+  return {
+    lane,
+    guard: injected ?? new DeliveryGuard(configFor(lane, deps.config), now, deps.logger),
+    counters: new LaneCounters(lane, deps.config.failureThreshold),
+  }
+}
+
+function registerLane(
+  app: FastifyInstance,
+  deps: AppDeps,
+  tracker: FailureTracker,
+  entry: LaneRuntime,
+  now: () => Date,
+  authenticated: WeakSet<FastifyRequest>,
+): void {
+  app.route({
+    method: ['GET', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    url: entry.lane.path,
+    handler: async (request, reply) =>
+      rejectRequest(deps, request, reply, 405, 'method-not-allowed'),
+  })
+  app.post(entry.lane.path, async (request, reply) =>
+    handleDelivery(deps, tracker, entry, now, authenticated, request, reply),
+  )
+}
+
+function healthBody(tracker: FailureTracker, lanes: LaneRuntime[], lanesMode: boolean) {
+  const body = {
+    ...tracker.snapshot(),
+    guard: aggregateGuardSnapshot(lanes.map((entry) => entry.guard)),
+  }
+  return lanesMode ? { ...body, lanes: lanes.map(laneHealth) } : body
+}
+
+function laneForPath(lanes: LaneRuntime[], url: string): LaneRuntime | undefined {
+  const path = url.split('?')[0] ?? url
+  for (const entry of lanes) {
+    if (entry.lane.path === path) return entry
+  }
+  return undefined
+}
+
+function laneHealth(entry: LaneRuntime) {
+  return {
+    ...entry.counters.snapshot(),
+    guard: entry.guard.snapshot(),
+  }
 }
 
 async function handleDelivery(
   deps: AppDeps,
   tracker: FailureTracker,
-  guard: Guard,
+  entry: LaneRuntime,
   now: () => Date,
   authenticated: WeakSet<FastifyRequest>,
   request: FastifyRequest,
@@ -142,7 +217,7 @@ async function handleDelivery(
   if (signature === null) {
     return rejectAuth(deps, base, reply, startedAt, 'missing-signature')
   }
-  if (!verifyPlaneSignature(raw, signature, deps.config.planeSecret)) {
+  if (!verifyPlaneSignature(raw, signature, entry.lane.planeSecret)) {
     return rejectAuth(deps, base, reply, startedAt, 'signature-mismatch')
   }
   authenticated.add(request)
@@ -150,41 +225,109 @@ async function handleDelivery(
   if (!parsed.ok) {
     return rejectBody(deps, base, reply, startedAt, 400, parsed.reason)
   }
-  return acceptAndForward(deps, tracker, guard, now, base, parsed.payload, reply, startedAt)
+  return acceptAndForward(deps, tracker, entry, now, base, parsed.payload, reply, startedAt)
 }
 
 async function acceptAndForward(
   deps: AppDeps,
   tracker: FailureTracker,
-  guard: Guard,
+  entry: LaneRuntime,
   now: () => Date,
   base: DeliveryBase,
   payload: Record<string, unknown>,
   reply: FastifyReply,
   startedAt: Date,
 ) {
-  const record = { ...base, ...deliveryIds(payload) }
+  const record = { ...base, ...deliveryIds(payload), ...laneField(deps, entry) }
   const warnings = payloadWarnings(deps, record, payload)
 
-  const decision = guard.evaluate(payload)
-  if (decision.outcome === 'hold') {
-    // FR-113: a held-back delivery is answered exactly as the shipped handler
-    // answers a rule denial. FR-114: a guard denial always carries a reason, so the
-    // shipped `rule-denied` fallback is gone.
-    deps.logger.delivery({
-      ...record,
-      outcome: 'dropped(rule)',
-      reason: decision.reason,
-      window_expires_at: decision.windowExpiresAt?.toISOString(),
-      trigger_event_id: decision.triggerEventId,
-      warnings,
-      duration_ms: elapsed(now, startedAt),
-      body: payload,
-    })
-    return reply.code(202).send({ accepted: true })
+  // FR-113/FR-114: the rule step runs BEFORE the guard, so a delivery this lane
+  // does not want consumes no dedup slot and opens no ticket window (FR-110),
+  // and the closed HOLD_REASONS vocabulary stays untouched.
+  const rule = evaluateRules(entry.lane.rules, payload)
+  entry.counters.observe(rule)
+  if (!rule.allow) {
+    return dropByRule(deps, entry, record, rule, warnings, payload, reply, now, startedAt)
   }
 
-  const result = await forwardPayload(payload, deps.config, deps.fetchImpl)
+  const decision = entry.guard.evaluate(payload)
+  if (decision.outcome === 'hold') {
+    return dropByGuard(deps, entry, record, decision, warnings, payload, reply, now, startedAt)
+  }
+  return forward(deps, tracker, entry, decision, record, warnings, payload, reply, now, startedAt)
+}
+
+/** Lane attribution is present only in lanes mode, so the shipped 13-key delivery
+ * line (tests/e2e-fixture.test.ts:123-139) still holds in legacy mode. */
+function laneField(deps: AppDeps, entry: LaneRuntime): { lane?: string } {
+  return deps.lanes === undefined ? {} : { lane: entry.lane.name }
+}
+
+function dropByRule(
+  deps: AppDeps,
+  entry: LaneRuntime,
+  record: DeliveryBase & { lane?: string },
+  rule: RuleDecision,
+  warnings: string[],
+  payload: Record<string, unknown>,
+  reply: FastifyReply,
+  now: () => Date,
+  startedAt: Date,
+) {
+  deps.logger.delivery({
+    ...record,
+    outcome: 'dropped(rule)',
+    // FR-119: "the field is missing" and "no value matched" are different answers.
+    reason: rule.fieldAbsent.length > 0 ? 'rule-field-absent' : 'rule-unsatisfied',
+    rules_unsatisfied: rule.unsatisfied,
+    field_absent: rule.fieldAbsent,
+    warnings,
+    duration_ms: elapsed(now, startedAt),
+    body: payload,
+  })
+  return reply.code(202).send({ accepted: true })
+}
+
+function dropByGuard(
+  deps: AppDeps,
+  entry: LaneRuntime,
+  record: DeliveryBase & { lane?: string },
+  decision: GuardDecision,
+  warnings: string[],
+  payload: Record<string, unknown>,
+  reply: FastifyReply,
+  now: () => Date,
+  startedAt: Date,
+) {
+  // FR-113: a held-back delivery is answered exactly as the shipped handler
+  // answers a rule denial. FR-114: a guard denial always carries a reason, so the
+  // shipped `rule-denied` fallback is gone.
+  deps.logger.delivery({
+    ...record,
+    outcome: 'dropped(rule)',
+    reason: decision.reason,
+    window_expires_at: decision.windowExpiresAt?.toISOString(),
+    trigger_event_id: decision.triggerEventId,
+    warnings,
+    duration_ms: elapsed(now, startedAt),
+    body: payload,
+  })
+  return reply.code(202).send({ accepted: true })
+}
+
+async function forward(
+  deps: AppDeps,
+  tracker: FailureTracker,
+  entry: LaneRuntime,
+  decision: GuardDecision,
+  record: DeliveryBase & { lane?: string },
+  warnings: string[],
+  payload: Record<string, unknown>,
+  reply: FastifyReply,
+  now: () => Date,
+  startedAt: Date,
+) {
+  const result = await forwardPayload(payload, configFor(entry.lane, deps.config), deps.fetchImpl)
   if (result.outcome === 'forwarded') {
     tracker.recordSuccess(result.status)
     decision.commit()
@@ -194,6 +337,7 @@ async function acceptAndForward(
     tracker.recordFailure(result.status)
     decision.retract()
   }
+  entry.counters.recordForward(result)
 
   deps.logger.delivery({
     ...record,

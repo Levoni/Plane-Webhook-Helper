@@ -1,6 +1,7 @@
 import type { HandlerConfig } from '../../src/config.js'
 import { buildApp, type AppHandles } from '../../src/app.js'
 import type { Guard } from '../../src/guard.js'
+import type { Lane } from '../../src/lanes.js'
 import { captureLogger, type Captured } from './captureLogger.js'
 import { stubFetch, type CapturedRequest, type StubOptions } from './fetchStub.js'
 import { testConfig } from './testConfig.js'
@@ -19,6 +20,7 @@ export function buildTestApp(
     now?: () => Date
     logLevel?: 'info' | 'debug'
     logBodies?: boolean
+    lanes?: Lane[]
   } = {},
 ): TestApp {
   const config = testConfig(options.config)
@@ -30,6 +32,7 @@ export function buildTestApp(
     fetchImpl,
     ...(options.guard ? { guard: options.guard } : {}),
     ...(options.now ? { now: options.now } : {}),
+    ...(options.lanes ? { lanes: options.lanes } : {}),
   })
   return { ...handles, logger, requests, config }
 }

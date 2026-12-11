@@ -74,6 +74,36 @@ export interface GuardSnapshot {
   evictions: number
 }
 
+/** The zero point of the closed reason vocabulary, shared by the guard and the aggregate. */
+const ZERO_HELD: GuardSnapshot['held'] = {
+  'unsupported-shape': 0,
+  'event-id-unusable': 0,
+  'actor-unknown': 0,
+  'ticket-unknown': 0,
+  'actor-suppressed': 0,
+  'duplicate-event': 0,
+  'quiet-window': 0,
+}
+
+/**
+ * FR-120 in a lanes deployment: the top-level `guard` key keeps its shipped shape,
+ * summed across lanes, so a single-lane deployment reports exactly what it did before.
+ */
+export function aggregateGuardSnapshot(lanes: Guard[]): GuardSnapshot {
+  let forwarded = 0
+  let evictions = 0
+  const held = { ...ZERO_HELD }
+  for (const lane of lanes) {
+    const snapshot = lane.snapshot()
+    forwarded += snapshot.forwarded
+    evictions += snapshot.evictions
+    for (const reason of HOLD_REASONS) {
+      held[reason] += snapshot.held[reason]
+    }
+  }
+  return { forwarded, held, evictions }
+}
+
 function fail(reason: Exclude<HoldReason, 'quiet-window'>): Fail {
   return { ok: false, reason }
 }
@@ -99,15 +129,7 @@ export class DeliveryGuard implements Guard {
   private readonly suppressed: Set<string>
   private forwarded = 0
   private evictions = 0
-  private readonly held: Record<HoldReason, number> = {
-    'unsupported-shape': 0,
-    'event-id-unusable': 0,
-    'actor-unknown': 0,
-    'ticket-unknown': 0,
-    'actor-suppressed': 0,
-    'duplicate-event': 0,
-    'quiet-window': 0,
-  }
+  private readonly held: GuardSnapshot['held'] = { ...ZERO_HELD }
 
   constructor(
     private readonly config: HandlerConfig,

@@ -191,6 +191,19 @@ export function defaultLane(config: HandlerConfig): Lane {
   }
 }
 
+/**
+ * The config a lane forwards and guards with: the process-wide bounds, with that
+ * lane's destination and secrets substituted. FR-118 — src/forwarder.ts is unchanged.
+ */
+export function configFor(lane: Lane, config: HandlerConfig): HandlerConfig {
+  return {
+    ...config,
+    openHandsUrl: lane.openHandsUrl,
+    planeSecret: lane.planeSecret,
+    openHandsSecret: lane.openHandsSecret,
+  }
+}
+
 export function loadLanes(
   env: NodeJS.ProcessEnv = process.env,
   readFile: (path: string) => string = (path) => readFileSync(path, 'utf8'),

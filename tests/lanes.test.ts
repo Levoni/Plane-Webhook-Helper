@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { ConfigError, loadLanes, parseLanes } from '../src/lanes.js'
+import { ConfigError, configFor, loadLanes, parseLanes } from '../src/lanes.js'
+import { GUNDLE_PATH, GUNDLE_URL, OPS_PATH, OPS_URL, testLane } from './helpers/testLanes.js'
+import { testConfig } from './helpers/testConfig.js'
 
 const LABEL_ID = 'e83ec99c-862c-4625-8365-058b4b8ff589'
 const STATE_ID = '9071c1a8-ebb4-4a8b-9705-991535703199'
@@ -162,5 +164,24 @@ describe('loadLanes', () => {
     expect(() =>
       loadLanes({ LANES_FILE: '/lanes.json', HEALTH_PATH: '/plane/gundle' }, () => laneJson()),
     ).toThrowError('lane "gundle" — path: must not collide with HEALTH_PATH')
+  })
+})
+
+describe('configFor', () => {
+  it('substitutes the lane destination and secrets, keeping the bounds', () => {
+    const base = testConfig()
+    const lane = testLane('gundle', GUNDLE_PATH, GUNDLE_URL)
+    const derived = configFor(lane, base)
+
+    expect(derived.openHandsUrl).toBe(GUNDLE_URL)
+    expect(derived.planeSecret).toBe(base.planeSecret)
+    expect(derived.failureThreshold).toBe(base.failureThreshold)
+    expect(derived.webhookPath).toBe(base.webhookPath)
+    expect(Object.keys(derived).sort()).toEqual(Object.keys(base).sort())
+  })
+
+  it('gives a lane with its own secrets a config that carries them', () => {
+    const lane = testLane('ops', OPS_PATH, OPS_URL, [], 'ops-plane-secret-00000000000000')
+    expect(configFor(lane, testConfig()).planeSecret).toBe('ops-plane-secret-00000000000000')
   })
 })

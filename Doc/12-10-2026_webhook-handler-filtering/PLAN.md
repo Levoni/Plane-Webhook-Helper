@@ -1417,7 +1417,10 @@ describe('lane ingress', () => {
     expect(line).toMatchObject({
       outcome: 'dropped(rule)',
       reason: 'rule-field-absent',
-      rules_unsatisfied: ['state'],
+      // Plan erratum (found in Task 6): a missing field is reported in `field_absent`
+      // only. `rules_unsatisfied` lists rules whose value was present and did not match,
+      // which is the Task 3 `RuleDecision` contract — a field-absent drop leaves it empty.
+      rules_unsatisfied: [],
       field_absent: ['state'],
     })
   })
@@ -1429,7 +1432,7 @@ describe('lane ingress', () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const response = await post(
         app.app,
-        JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e1' })),
+        JSON.stringify(v2({ ticket: TICKET_A, event_id: 'e1' })),
         {
           path: GUNDLE_PATH,
         },
@@ -1452,7 +1455,7 @@ describe('lane ingress', () => {
     const app = buildTestApp({
       lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL), testLane('ops', OPS_PATH, OPS_URL)],
     })
-    const body = JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e1' }))
+    const body = JSON.stringify(v2({ ticket: TICKET_A, event_id: 'e1' }))
     expect((await post(app.app, body, { path: GUNDLE_PATH })).statusCode).toBe(202)
     expect((await post(app.app, body, { path: OPS_PATH })).statusCode).toBe(202)
     expect(app.requests).toHaveLength(2)
@@ -1463,13 +1466,13 @@ describe('lane ingress', () => {
     const app = buildTestApp({
       lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL), testLane('ops', OPS_PATH, OPS_URL)],
     })
-    await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e1' })), {
+    await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, event_id: 'e1' })), {
       path: GUNDLE_PATH,
     })
-    await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e2' })), {
+    await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, event_id: 'e2' })), {
       path: GUNDLE_PATH,
     })
-    const response = await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, eventId: 'e3' })), {
+    const response = await post(app.app, JSON.stringify(v2({ ticket: TICKET_A, event_id: 'e3' })), {
       path: OPS_PATH,
     })
     expect(response.statusCode).toBe(202)
@@ -1495,7 +1498,7 @@ describe('lane ingress', () => {
 
   it('an unregistered path is a 404, not a lane (FR-120)', async () => {
     const app = buildTestApp({ lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL)] })
-    const response = await post(app.app, JSON.stringify(v2()), { path: '/plane/nope' })
+    const response = await post(app.app, JSON.stringify(v2({})), { path: '/plane/nope' })
     expect(response.statusCode).toBe(404)
     expect(response.json()).toEqual({ error: 'unknown-path' })
   })
