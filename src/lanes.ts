@@ -1,0 +1,190 @@
+import type { HandlerConfig } from './config.js'
+import { ConfigError } from './config.js'
+
+// Lane validation failures are ConfigErrors: the process refuses to start.
+export { ConfigError } from './config.js'
+
+export type RuleType = 'label' | 'state' | 'actor'
+
+export interface LaneRule {
+  type: RuleType
+  /** Any-of inside one rule; all-of across a lane's rules (Spec §8). */
+  ids: string[]
+}
+
+export interface Lane {
+  name: string
+  path: string
+  planeSecret: string
+  openHandsUrl: string
+  openHandsSecret: string
+  rules: LaneRule[]
+  /** Deliveries that must be seen before either FR-116 signal is trusted. */
+  starveAfter: number
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MIN_SECRET_LENGTH = 16
+export const DEFAULT_STARVE_AFTER = 20
+
+/** Every validation failure names the lane and the field (FR-102). */
+function fail(lane: string, field: string, message: string): never {
+  throw new ConfigError(`lane "${lane}" — ${field}: ${message}`)
+}
+
+function requireObject(value: unknown, lane: string, field: string): Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    fail(lane, field, 'must be an object')
+  }
+  return value as Record<string, unknown>
+}
+
+function requireString(record: Record<string, unknown>, field: string, lane: string): string {
+  const value = record[field]
+  if (typeof value !== 'string' || value === '') fail(lane, field, 'must be a non-empty string')
+  return value
+}
+
+function requireSecret(record: Record<string, unknown>, field: string, lane: string): string {
+  const value = requireString(record, field, lane)
+  if (value.length < MIN_SECRET_LENGTH) {
+    fail(lane, field, `must be at least ${MIN_SECRET_LENGTH} characters`)
+  }
+  return value
+}
+
+function requireEventsUrl(record: Record<string, unknown>, field: string, lane: string): string {
+  const value = requireString(record, field, lane)
+  let parsed: URL
+  try {
+    parsed = new URL(value)
+  } catch {
+    fail(lane, field, 'must be an absolute http or https URL')
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    fail(lane, field, 'must be an absolute http or https URL')
+  }
+  // The OpenHands events endpoint is the only destination this handler can sign for.
+  if (!parsed.pathname.includes('/events/')) {
+    fail(lane, field, 'must point at an OpenHands events endpoint')
+  }
+  return value
+}
+
+function requireRuleType(value: unknown, lane: string, index: number): RuleType {
+  if (value === 'label' || value === 'state' || value === 'actor') return value
+  fail(lane, `rules[${index}].type`, 'must be "label", "state", or "actor"')
+}
+
+function requireIds(value: unknown, lane: string, index: number): string[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    fail(lane, `rules[${index}].ids`, 'must be a non-empty array of Plane UUIDs')
+  }
+  for (const id of value) {
+    if (typeof id !== 'string' || !UUID.test(id)) {
+      fail(lane, `rules[${index}].ids`, 'each value must be a Plane UUID')
+    }
+  }
+  return value as string[]
+}
+
+function parseRules(value: unknown, lane: string): LaneRule[] {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) fail(lane, 'rules', 'must be an array')
+  const rules = value.map((entry, index) => {
+    const record = requireObject(entry, lane, `rules[${index}]`)
+    return {
+      type: requireRuleType(record.type, lane, index),
+      ids: requireIds(record.ids, lane, index),
+    }
+  })
+  const types = new Set(rules.map((rule) => rule.type))
+  if (types.size !== rules.length) fail(lane, 'rules', 'at most one rule per type')
+  return rules
+}
+
+function parseStarveAfter(record: Record<string, unknown>, lane: string): number {
+  const value = record.starveAfter
+  if (value === undefined) return DEFAULT_STARVE_AFTER
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+    fail(lane, 'starveAfter', 'must be a positive integer')
+  }
+  return value
+}
+
+function parseLane(entry: unknown, index: number): Lane {
+  const record = requireObject(entry, `#${index}`, 'lane')
+  const name = requireString(record, 'name', `#${index}`)
+  const path = requireString(record, 'path', name)
+  if (!path.startsWith('/')) fail(name, 'path', 'must start with "/"')
+  return {
+    name,
+    path,
+    planeSecret: requireSecret(record, 'planeSecret', name),
+    openHandsUrl: requireEventsUrl(record, 'openhandsUrl', name),
+    openHandsSecret: requireSecret(record, 'openhandsSecret', name),
+    rules: parseRules(record.rules, name),
+    starveAfter: parseStarveAfter(record, name),
+  }
+}
+
+/**
+ * One OpenHands destination per lane: OpenHands deduplicates on
+ * (org_id, source, provider_event_id), so two lanes pointing at the same
+ * endpoint would silently collapse into one another.
+ */
+const UNIQUE: {
+  key: (lane: Lane) => string
+  field: string
+  message: string
+}[] = [
+  { key: (lane) => `name:${lane.name}`, field: 'name', message: 'duplicate lane name' },
+  { key: (lane) => `path:${lane.path}`, field: 'path', message: 'duplicate lane path' },
+  {
+    key: (lane) => `url:${lane.openHandsUrl}`,
+    field: 'openhandsUrl',
+    message: 'two lanes may not share one OpenHands destination',
+  },
+]
+
+function assertUniqueness(lanes: Lane[]): void {
+  const seen = new Set<string>()
+  for (const lane of lanes) {
+    for (const spec of UNIQUE) {
+      const key = spec.key(lane)
+      if (seen.has(key)) fail(lane.name, spec.field, spec.message)
+      seen.add(key)
+    }
+  }
+}
+
+export function parseLanes(raw: string): Lane[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new ConfigError('Lanes file is not valid JSON')
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new ConfigError('Lanes file must be an object with a "lanes" array')
+  }
+  const entries = (parsed as Record<string, unknown>).lanes
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new ConfigError('Lanes file must declare at least one lane')
+  }
+  const lanes = entries.map((entry, index) => parseLane(entry, index))
+  assertUniqueness(lanes)
+  return lanes
+}
+
+export function defaultLane(config: HandlerConfig): Lane {
+  return {
+    name: 'default',
+    path: config.webhookPath,
+    planeSecret: config.planeSecret,
+    openHandsUrl: config.openHandsUrl,
+    openHandsSecret: config.openHandsSecret,
+    rules: [],
+    starveAfter: DEFAULT_STARVE_AFTER,
+  }
+}
