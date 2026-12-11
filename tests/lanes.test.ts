@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ConfigError, parseLanes } from '../src/lanes.js'
+import { ConfigError, loadLanes, parseLanes } from '../src/lanes.js'
 
 const LABEL_ID = 'e83ec99c-862c-4625-8365-058b4b8ff589'
 const STATE_ID = '9071c1a8-ebb4-4a8b-9705-991535703199'
@@ -114,5 +114,53 @@ describe('parseLanes', () => {
     const duplicatePath = JSON.parse(laneJson()) as { lanes: Record<string, unknown>[] }
     duplicatePath.lanes.push({ ...duplicatePath.lanes[0], name: 'other' })
     expect(() => parseLanes(JSON.stringify(duplicatePath))).toThrowError('duplicate lane path')
+  })
+})
+
+const ENV = {
+  WEBHOOK_PATH: '/plane',
+  PLANE_WEBHOOK_SECRET: SECRET,
+  OPENHANDS_URL: 'https://openhands.test/api/automation/v1/events/org-1/plane-selfhosted',
+  OPENHANDS_WEBHOOK_SECRET: SECRET,
+}
+
+describe('loadLanes', () => {
+  it("builds one default lane from today's environment when LANES_FILE is unset", () => {
+    expect(loadLanes(ENV)).toEqual([
+      {
+        name: 'default',
+        path: '/plane',
+        planeSecret: SECRET,
+        openHandsUrl: 'https://openhands.test/api/automation/v1/events/org-1/plane-selfhosted',
+        openHandsSecret: SECRET,
+        rules: [],
+        starveAfter: 20,
+      },
+    ])
+  })
+
+  it('names the missing environment variable', () => {
+    const env: Record<string, string> = { ...ENV }
+    delete env.PLANE_WEBHOOK_SECRET
+    expect(() => loadLanes(env)).toThrowError('Missing required setting: PLANE_WEBHOOK_SECRET')
+  })
+
+  it('reads the lanes file when LANES_FILE is set', () => {
+    const lanes = loadLanes({ LANES_FILE: '/run/secrets/lanes.json' }, () => laneJson())
+    expect(lanes[0]?.name).toBe('gundle')
+  })
+
+  it('reports an unreadable lanes file', () => {
+    expect(() =>
+      loadLanes({ LANES_FILE: '/missing.json' }, () => {
+        throw new Error('ENOENT')
+      }),
+    ).toThrowError('Lanes file could not be read: /missing.json')
+  })
+
+  it('refuses a lane path that collides with HEALTH_PATH', () => {
+    expect(() =>
+      loadLanes({ LANES_FILE: '/lanes.json', HEALTH_PATH: '/plane/gundle' }, () => laneJson()),
+    ).toThrowError('lane "gundle" — path: must not collide with HEALTH_PATH')
   })
 })

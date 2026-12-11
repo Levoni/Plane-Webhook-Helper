@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
+
 import type { HandlerConfig } from './config.js'
-import { ConfigError } from './config.js'
+import { ConfigError, required } from './config.js'
 
 // Lane validation failures are ConfigErrors: the process refuses to start.
 export { ConfigError } from './config.js'
@@ -184,6 +186,44 @@ export function defaultLane(config: HandlerConfig): Lane {
     planeSecret: config.planeSecret,
     openHandsUrl: config.openHandsUrl,
     openHandsSecret: config.openHandsSecret,
+    rules: [],
+    starveAfter: DEFAULT_STARVE_AFTER,
+  }
+}
+
+export function loadLanes(
+  env: NodeJS.ProcessEnv = process.env,
+  readFile: (path: string) => string = (path) => readFileSync(path, 'utf8'),
+): Lane[] {
+  const file = env.LANES_FILE
+  if (file === undefined || file === '') return [legacyLane(env)]
+  let raw: string
+  try {
+    raw = readFile(file)
+  } catch {
+    throw new ConfigError(`Lanes file could not be read: ${file}`)
+  }
+  const lanes = parseLanes(raw)
+  const healthPath = env.HEALTH_PATH ?? '/healthz'
+  for (const lane of lanes) {
+    if (lane.path === healthPath) fail(lane.name, 'path', 'must not collide with HEALTH_PATH')
+  }
+  return lanes
+}
+
+/**
+ * FR-118: with no lanes file, today's single-pairing environment produces one
+ * lane named `default` with an empty rule set, so behaviour is byte-for-byte
+ * what it was before this feature. URL shape is already validated by
+ * loadConfig, which runs first in src/server.ts.
+ */
+function legacyLane(env: NodeJS.ProcessEnv): Lane {
+  return {
+    name: 'default',
+    path: env.WEBHOOK_PATH ?? '/plane',
+    planeSecret: required(env, 'PLANE_WEBHOOK_SECRET'),
+    openHandsUrl: required(env, 'OPENHANDS_URL'),
+    openHandsSecret: required(env, 'OPENHANDS_WEBHOOK_SECRET'),
     rules: [],
     starveAfter: DEFAULT_STARVE_AFTER,
   }
