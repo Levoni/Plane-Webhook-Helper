@@ -2197,7 +2197,10 @@ describe('per-lane health', () => {
     await post(app.app, JSON.stringify(v2({ ticket, eventId: 'o1' })), { path: OPS_PATH })
 
     const body = await health(app)
-    expect(body.guard.forwarded).toBe(3)
+    // Plan erratum (found in Task 7): the quiet window is keyed by
+    // (ticket, trigger_event_type), not by event id, so the second gundle delivery
+    // is held. Two forwards across the two lanes is the correct aggregate.
+    expect(body.guard.forwarded).toBe(2)
     expect(body.guard.held['quiet-window']).toBe(1)
   })
 
@@ -2214,7 +2217,11 @@ describe('per-lane health', () => {
     expect(body.lanes[0]).toHaveProperty('openhands_host', 'upstream.test')
   })
 
-  it('a lane whose rule can never match reports unsatisfiable (FR-116)', async () => {
+  // Plan erratum (found in Task 7): this scenario is signal 1, not signal 2. A
+  // label rule whose id appears on none of the deliveries that carried the field
+  // reports `stale`; `unsatisfiable` means every rule matched at least once but
+  // no single delivery satisfied all of them at once (see the Task 5 unit test).
+  it('a lane whose rule can never match reports stale (FR-116)', async () => {
     const app = buildTestApp({
       lanes: [testLane('gundle', GUNDLE_PATH, GUNDLE_URL, [{ type: 'label', ids: [OTHER_LABEL] }])],
     })
@@ -2229,7 +2236,7 @@ describe('per-lane health', () => {
     }
 
     const body = await health(app)
-    expect(body.lanes[0]?.state).toBe('unsatisfiable')
+    expect(body.lanes[0]?.state).toBe('stale')
   })
 })
 ```

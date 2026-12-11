@@ -179,7 +179,15 @@ function healthBody(tracker: FailureTracker, lanes: LaneRuntime[], lanesMode: bo
     ...tracker.snapshot(),
     guard: aggregateGuardSnapshot(lanes.map((entry) => entry.guard)),
   }
-  return lanesMode ? { ...body, lanes: lanes.map(laneHealth) } : body
+  if (!lanesMode) return body
+  // FR-115 keeps the shipped keys' process-wide meaning; a lane degraded on its
+  // own counters must still be visible to an operator reading the top-level status.
+  const degraded = lanes.some((entry) => entry.counters.snapshot().state === 'degraded')
+  return {
+    ...body,
+    status: body.status === 'degraded' || degraded ? 'degraded' : body.status,
+    lanes: lanes.map(laneHealth),
+  }
 }
 
 function laneForPath(lanes: LaneRuntime[], url: string): LaneRuntime | undefined {
@@ -193,6 +201,10 @@ function laneForPath(lanes: LaneRuntime[], url: string): LaneRuntime | undefined
 function laneHealth(entry: LaneRuntime) {
   return {
     ...entry.counters.snapshot(),
+    // Which OpenHands this lane actually points at, so a mis-pointed lane is
+    // visible from the health endpoint. new URL() cannot throw here: parseLane
+    // validated openHandsUrl with the same constructor.
+    openhands_host: new URL(entry.lane.openHandsUrl).host,
     guard: entry.guard.snapshot(),
   }
 }
