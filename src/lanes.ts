@@ -276,6 +276,39 @@ function assertUniqueness(lanes: Lane[], reserved: string[]): void {
 }
 
 /**
+ * The persisted shape of one lane. Its key names are the ones `parseLanes`
+ * accepts, which are NOT the field names on `Lane` (`openhandsUrl` in the file,
+ * `openHandsUrl` in code) — the mapping is explicit here so a round trip cannot
+ * drift. `starveAfter` is deliberately absent: it comes from the deployment, not
+ * the file (FR-234).
+ *
+ * Anything that writes a lane document — the store on disk, a save from the admin
+ * screen — serialises through this, so what a save validates is what a restart
+ * would read.
+ */
+export interface LaneJson {
+  id: string
+  name: string
+  path: string
+  planeSecret: string
+  openhandsUrl: string
+  openhandsSecret: string
+  rules: LaneRule[]
+}
+
+export function laneToJson(lane: Lane): LaneJson {
+  return {
+    id: lane.id,
+    name: lane.name,
+    path: lane.path,
+    planeSecret: lane.planeSecret,
+    openhandsUrl: lane.openHandsUrl,
+    openhandsSecret: lane.openHandsSecret,
+    rules: lane.rules.map((rule) => ({ type: rule.type, ids: [...rule.ids] })),
+  }
+}
+
+/**
  * Validates a lane document — the same rules whether it came from the store on
  * disk or from a form the operator submitted.
  *

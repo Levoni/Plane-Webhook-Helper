@@ -3734,16 +3734,23 @@ git commit -m "feat: render the lane administration screens with escaped operato
 
 ---
 
-## Task 12: Form fields to a validated lane
+## Task 12: Form fields to a validated lane — **DONE**
 
 FR-210, FR-211, FR-212, FR-227 (blank secret keeps the old one), FR-233 (id minted here).
+
+> **Done.** Deviations and plan bugs:
+>
+> - **The plan hit the Task 4 name trap again.** `validateDraft` serialised raw `Lane` objects, which write the code names `openHandsUrl` / `openHandsSecret`; `parseLanes` accepts the document names `openhandsUrl` / `openhandsSecret`, so every `validateDraft` test failed with `unknown field in a lane record`. Fix: the document mapping moved out of `src/lane-store.ts` into `src/lanes.ts` as `laneToJson` (+ `LaneJson`), and **both** the store and the draft validator write through it — which is also what guarantees a save validates exactly what a restart would read back.
+> - The plan's first `readDraft` test used a `label_ids_2` key, which no HTML form produces and `all()` deliberately ignores. Rewritten to one ticked value per kind; the repeated-name case stays as its own test.
+> - Added tests: an empty ticked value is ignored, `readDraft` on an empty form, the id is kept when the form omitted it, a blank secret on a **new** lane stays blank so validation refuses it, `validateDraft` returns what validation read back, and a lane may keep its own path when it is the lane being edited (the `others` contract).
+> - 22 tests, not 15. The uncovered branches in `src/admin/draft.ts` are the two defensive fallbacks: `String(error)` for a non-`ConfigError`, and `saved === undefined`.
 
 **Files:**
 
 - Create: `src/admin/draft.ts`
 - Create: `tests/admin-draft.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 import { describe, expect, it } from 'vitest'
@@ -3918,7 +3925,7 @@ describe('validateDraft (FR-210, FR-211)', () => {
 })
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 ```bash
 npx vitest run tests/admin-draft.test.ts
@@ -3926,7 +3933,7 @@ npx vitest run tests/admin-draft.test.ts
 
 Expected: `Cannot find module '../src/admin/draft.js'`.
 
-- [ ] **Step 3: Write the module**
+- [x] **Step 3: Write the module**
 
 Create `src/admin/draft.ts`:
 
@@ -4029,7 +4036,7 @@ function stripForValidation(lane: Lane): Omit<Lane, 'starveAfter'> {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 ```bash
 npx vitest run tests/admin-draft.test.ts
@@ -4037,7 +4044,7 @@ npx vitest run tests/admin-draft.test.ts
 
 Expected: `Tests 15 passed`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 npm run format && npm run lint

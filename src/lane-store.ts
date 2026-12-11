@@ -3,7 +3,7 @@ import { dirname } from 'node:path'
 
 import type { HandlerConfig } from './config.js'
 import { ConfigError } from './config.js'
-import { type Lane, parseLanes } from './lanes.js'
+import { type Lane, laneToJson, parseLanes } from './lanes.js'
 
 /** §8: the document carries a version so a future format change can refuse rather than misread. */
 export const STORE_VERSION = 1
@@ -58,7 +58,7 @@ export class LaneStore {
    * document in place, because a rename within one directory is atomic.
    */
   save(lanes: Lane[]): void {
-    const raw = `${JSON.stringify({ version: STORE_VERSION, lanes: lanes.map(toJson) }, null, 2)}\n`
+    const raw = `${JSON.stringify({ version: STORE_VERSION, lanes: lanes.map(laneToJson) }, null, 2)}\n`
     // The round trip is the check: what comes back from validate is what a
     // restart would read, so a save that passes here cannot poison the next boot.
     this.validate(raw)
@@ -103,34 +103,5 @@ export class LaneStore {
   /** FR-210: a lane may not take the health path or the admin path. */
   private reservedPaths(): string[] {
     return [this.config.healthPath, this.config.adminPath]
-  }
-}
-
-/**
- * The persisted shape. Its key names are the ones `parseLanes` accepts, which are
- * NOT the field names on `Lane` (`openhandsUrl` in the file, `openHandsUrl` in
- * code) — the mapping is explicit here so the round trip cannot drift.
- * `starveAfter` is deliberately absent: it comes from the deployment, not the
- * file (FR-234).
- */
-interface LaneJson {
-  id: string
-  name: string
-  path: string
-  planeSecret: string
-  openhandsUrl: string
-  openhandsSecret: string
-  rules: Lane['rules']
-}
-
-function toJson(lane: Lane): LaneJson {
-  return {
-    id: lane.id,
-    name: lane.name,
-    path: lane.path,
-    planeSecret: lane.planeSecret,
-    openhandsUrl: lane.openHandsUrl,
-    openhandsSecret: lane.openHandsSecret,
-    rules: lane.rules.map((rule) => ({ type: rule.type, ids: [...rule.ids] })),
   }
 }
