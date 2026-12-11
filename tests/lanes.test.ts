@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ConfigError, configFor, loadLanes, parseLanes } from '../src/lanes.js'
+import { ConfigError, configFor, describeLane, loadLanes, parseLanes } from '../src/lanes.js'
 import { GUNDLE_PATH, GUNDLE_URL, OPS_PATH, OPS_URL, testLane } from './helpers/testLanes.js'
 import { testConfig } from './helpers/testConfig.js'
 
@@ -127,29 +127,18 @@ const ENV = {
 }
 
 describe('loadLanes', () => {
-  it("builds one default lane from today's environment when LANES_FILE is unset", () => {
-    expect(loadLanes(ENV)).toEqual([
-      {
-        name: 'default',
-        path: '/plane',
-        planeSecret: SECRET,
-        openHandsUrl: 'https://openhands.test/api/automation/v1/events/org-1/plane-selfhosted',
-        openHandsSecret: SECRET,
-        rules: [],
-        starveAfter: 20,
-      },
-    ])
-  })
-
-  it('names the missing environment variable', () => {
-    const env: Record<string, string> = { ...ENV }
-    delete env.PLANE_WEBHOOK_SECRET
-    expect(() => loadLanes(env)).toThrowError('Missing required setting: PLANE_WEBHOOK_SECRET')
+  it('reports null when LANES_FILE is unset, so the deployment stays single-lane', () => {
+    // null means "not configured": buildApp keeps the shipped log line and health
+    // body instead of entering lanes mode (FR-118). The single lane for that
+    // deployment is built by defaultLane in src/app.ts from the validated
+    // HandlerConfig, which is covered by the defaultLane block below.
+    expect(loadLanes(ENV)).toBeNull()
+    expect(loadLanes({ ...ENV, LANES_FILE: '' })).toBeNull()
   })
 
   it('reads the lanes file when LANES_FILE is set', () => {
     const lanes = loadLanes({ LANES_FILE: '/run/secrets/lanes.json' }, () => laneJson())
-    expect(lanes[0]?.name).toBe('gundle')
+    expect(lanes?.[0]?.name).toBe('gundle')
   })
 
   it('reports an unreadable lanes file', () => {
@@ -183,5 +172,23 @@ describe('configFor', () => {
   it('gives a lane with its own secrets a config that carries them', () => {
     const lane = testLane('ops', OPS_PATH, OPS_URL, [], 'ops-plane-secret-00000000000000')
     expect(configFor(lane, testConfig()).planeSecret).toBe('ops-plane-secret-00000000000000')
+  })
+})
+
+describe('describeLane', () => {
+  it('reports destination and rule shape, and never either secret (FR-125)', () => {
+    const lane = testLane('gundle', GUNDLE_PATH, GUNDLE_URL, [
+      { type: 'label', ids: ['11111111-1111-4111-8111-111111111111'] },
+    ])
+    expect(describeLane(lane)).toEqual({
+      name: 'gundle',
+      path: GUNDLE_PATH,
+      openhands_host: 'upstream.test',
+      rules: ['label:1'],
+    })
+
+    const logged = JSON.stringify(describeLane(lane))
+    expect(logged).not.toContain(lane.planeSecret)
+    expect(logged).not.toContain(lane.openHandsSecret)
   })
 })

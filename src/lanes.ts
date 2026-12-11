@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 
 import type { HandlerConfig } from './config.js'
-import { ConfigError, required } from './config.js'
+import { ConfigError } from './config.js'
 
 // Lane validation failures are ConfigErrors: the process refuses to start.
 export { ConfigError } from './config.js'
@@ -204,12 +204,38 @@ export function configFor(lane: Lane, config: HandlerConfig): HandlerConfig {
   }
 }
 
+/** What a lane looks like in a log line: destination and shape, never a secret (FR-125). */
+export function describeLane(lane: Lane): {
+  name: string
+  path: string
+  openhands_host: string
+  rules: string[]
+} {
+  return {
+    name: lane.name,
+    path: lane.path,
+    openhands_host: new URL(lane.openHandsUrl).host,
+    rules: lane.rules.map((rule) => `${rule.type}:${rule.ids.length}`),
+  }
+}
+
+/**
+ * Reads the lane declaration from `LANES_FILE`.
+ *
+ * @returns `null` when `LANES_FILE` is unset or empty, meaning "not configured":
+ *    the deployment stays the shipped single-lane handler rather than entering
+ *    lanes mode, so its log lines and health body do not change (FR-118). The
+ *    single lane for that deployment is built by `defaultLane` in src/app.ts,
+ *    from the already-validated HandlerConfig — which is why this function no
+ *    longer reads secrets from the environment itself.
+ * @returns otherwise the parsed lanes, in declaration order.
+ */
 export function loadLanes(
   env: NodeJS.ProcessEnv = process.env,
   readFile: (path: string) => string = (path) => readFileSync(path, 'utf8'),
-): Lane[] {
+): Lane[] | null {
   const file = env.LANES_FILE
-  if (file === undefined || file === '') return [legacyLane(env)]
+  if (file === undefined || file === '') return null
   let raw: string
   try {
     raw = readFile(file)
@@ -222,22 +248,4 @@ export function loadLanes(
     if (lane.path === healthPath) fail(lane.name, 'path', 'must not collide with HEALTH_PATH')
   }
   return lanes
-}
-
-/**
- * FR-118: with no lanes file, today's single-pairing environment produces one
- * lane named `default` with an empty rule set, so behaviour is byte-for-byte
- * what it was before this feature. URL shape is already validated by
- * loadConfig, which runs first in src/server.ts.
- */
-function legacyLane(env: NodeJS.ProcessEnv): Lane {
-  return {
-    name: 'default',
-    path: env.WEBHOOK_PATH ?? '/plane',
-    planeSecret: required(env, 'PLANE_WEBHOOK_SECRET'),
-    openHandsUrl: required(env, 'OPENHANDS_URL'),
-    openHandsSecret: required(env, 'OPENHANDS_WEBHOOK_SECRET'),
-    rules: [],
-    starveAfter: DEFAULT_STARVE_AFTER,
-  }
 }

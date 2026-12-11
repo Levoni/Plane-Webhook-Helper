@@ -29,6 +29,10 @@ The `guard` object counts what the dedup guard did since the process started:
 `evictions` (seen entries dropped by `GUARD_MAX_ENTRIES`). Counters are
 observability only — they never change `status`.
 
+With lanes configured (`LANES_FILE`, see the Lanes section) there is one `POST`
+path per lane instead of the single `/plane`, and `/healthz` gains a `lanes`
+array with one entry per lane, in declaration order.
+
 ## Configuration
 
 Set these in the environment (see `.env.example` and `compose/.env.example`):
@@ -59,6 +63,85 @@ it is working never re-trigger it. Set it to empty to suppress nothing.
 `DEDUP_TTL_MS` must be at least `QUIET_WINDOW_MS`; a pair that violates this
 stops startup with a message naming the setting.
 
+## Lanes
+
+A **lane** is one Plane-to-OpenHands pairing: an inbound path, the Plane secret
+that verifies deliveries on that path, an OpenHands events URL, the secret used
+to re-sign the forward, and an ordered rule set. Declare them in a JSON file
+named by `LANES_FILE` (shape in `.env.example`). Without that variable the
+service is the single pairing above, unchanged: one lane named `default` at
+`WEBHOOK_PATH` with an empty rule set.
+
+Per lane, the handler verifies Plane's signature with **that lane's** secret,
+evaluates the rule set against the delivery, and forwards to **that lane's**
+OpenHands destination. Rules are ANDed across types and ORed within a type:
+a lane with a `label` rule and a `state` rule forwards only deliveries that
+carry one of the lane's labels **and** one of the lane's states. A delivery
+whose payload field is missing for a rule is dropped and logged with
+`reason: 'rule-field-absent'` — it is not treated as a non-match, because a
+missing field cannot prove the rule is satisfied.
+
+Validation happens at startup, and the message names the lane and the field:
+
+- `name`, `path` and `openhandsUrl` must each be unique across lanes — two
+  lanes sharing one OpenHands destination would silently collapse, because
+  OpenHands deduplicates on `(org_id, source, provider_event_id)`.
+- `path` must start with `/` and must not equal `HEALTH_PATH`.
+- `planeSecret` and `openHandsSecret` must be at least 16 characters.
+- `openhandsUrl` must be an absolute `http`/`https` URL whose path contains
+  `/events/`.
+- at most one rule per type (`label`, `state`, `actor`), each with a non-empty
+  array of Plane UUIDs.
+
+Each lane keeps its own dedup guard, quiet window, and counters, so one lane's
+broken upstream cannot degrade another lane's counters or consume another lane's
+dedup slots. `/healthz` reports that per lane:
+
+```json
+{
+  "status": "ok",
+  "consecutive_forward_failures": 0,
+  "last_upstream_status": 200,
+  "guard": { "forwarded": 2, "held": { "quiet-window": 1 }, "evictions": 0 },
+  "lanes": [
+    {
+      "name": "gundle",
+      "state": "ok",
+      "deliveries_seen": 3,
+      "forwarded": 2,
+      "dropped_by_rule": { "label": 1, "state": 0, "actor": 0 },
+      "field_absent_drops": 0,
+      "rule_signals": [{ "type": "label", "ids_seen": 3, "matched": 2 }],
+      "consecutive_forward_failures": 0,
+      "last_upstream_status": 200,
+      "openhands_host": "openhands.lsvelocity.org",
+      "guard": { "forwarded": 2, "held": {}, "evictions": 0 }
+    }
+  ]
+}
+```
+
+The top-level keys keep their process-wide meaning (they come from the shared
+failure tracker). A lane whose own counters cross `FAILURE_THRESHOLD` still
+shows up as a top-level `"status": "degraded"`, so an operator does not have to
+diff per-lane state to notice a broken lane. `lanes[].state` is one of:
+
+| State           | Meaning                                                                  |
+| --------------- | ------------------------------------------------------------------------ |
+| `ok`            | nothing unusual since the process started                                |
+| `degraded`      | `FAILURE_THRESHOLD` consecutive forwards failed on this lane             |
+| `stale`         | a rule whose ids appear in none of the deliveries that carried the field |
+| `unsatisfiable` | every rule has matched at least once, but no delivery satisfied them all |
+
+`stale` and `unsatisfiable` are the two starvation signals: the lane is
+forwarding nothing because the rule set does not fit what this Plane project
+actually sends. They are reported, never acted on — auto-disabling a rule
+would forward work nobody asked for.
+
+Nothing that reaches a log line carries a secret: startup logs each lane's
+name, path, destination host, and rule shape (`describeLane`), never either
+secret.
+
 ### One replica only
 
 The guard keeps its state in process memory, so run exactly one replica
@@ -87,6 +170,14 @@ name with `docker network ls`). Plane and OpenHands reach it by container DNS.
 - `Doc/12-8-2026_plane-openhands-webhook-handler/Spec.md` — specification, acceptance criteria, accepted risks
 - `Doc/12-8-2026_plane-openhands-webhook-handler/PLAN.md` — implementation plan and execution log
 - `Doc/plane-webhook-ingestion.md` — how OpenHands ingests Plane webhooks
+- `Doc/12-9-2026_webhook-handler-deduplication/Spec.md` — dedupe and debounce
+  (AUTOAGENT-1/4), as shipped
+- `Doc/12-10-2026_webhook-handler-filtering/Spec.md` — lanes, rules, and per-lane
+  counters (AUTOAGENT-3)
+- `Doc/12-10-2026_webhook-handler-filtering/PLAN.md` — implementation plan and
+  execution log
 
-Filter rules (AUTOAGENT-3), dedupe and debounce (AUTOAGENT-1/4) are not
-implemented yet; they attach at the single decision seam in `src/decision.ts`.
+Dedupe and debounce (AUTOAGENT-1/4) and lane filtering with per-lane credentials
+and counters (AUTOAGENT-3) are implemented. `src/rules.ts` evaluates a lane's
+rule set, `src/guard.ts` decides whether a delivery is a duplicate, and
+`src/lane-state.ts` counts what each lane did for `/healthz`.

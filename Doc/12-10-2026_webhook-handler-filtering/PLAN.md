@@ -82,7 +82,7 @@ Spec: `Doc/12-10-2026_webhook-handler-filtering/Spec.md` (FR-101…FR-119, AC-1�
 
 **Files:** none (git only)
 
-- [ ] **Step 1: Create the worktree**
+- [x] **Step 1: Create the worktree**
 
 ```bash
 cd "C:/Users/levon/Documents/Repos/Plane-Webhook-Helper"
@@ -92,7 +92,7 @@ cd "../Plane-Webhook-Helper--feat-lane-filtering"
 npm ci
 ```
 
-- [ ] **Step 2: Confirm the baseline is green before touching anything**
+- [x] **Step 2: Confirm the baseline is green before touching anything**
 
 ```bash
 npm run check
@@ -100,7 +100,7 @@ npm run check
 
 Expected: lint clean, `format:check` clean, coverage ≥ 85 % on all four metrics, `npm audit --audit-level=high` clean. If the baseline is not green, stop and fix the baseline first — every later task's "tests pass" signal depends on it.
 
-- [ ] **Step 3: Commit nothing.** The docs folder (`Doc/12-10-2026_webhook-handler-filtering/`) is untracked in `main`; include it in the first documentation commit of Task 8.
+- [x] **Step 3: Commit nothing.** The docs folder (`Doc/12-10-2026_webhook-handler-filtering/`) is untracked in `main`; include it in the first documentation commit of Task 8.
 
 ---
 
@@ -112,7 +112,7 @@ Expected: lint clean, `format:check` clean, coverage ≥ 85 % on all four metric
 - Create: `tests/lanes.test.ts`
 - Modify: `src/config.ts:41` (export `required`)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 `tests/lanes.test.ts`:
 
@@ -238,7 +238,7 @@ describe('parseLanes', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and watch it fail**
+- [x] **Step 2: Run the test and watch it fail**
 
 ```bash
 npx vitest run tests/lanes.test.ts
@@ -246,7 +246,7 @@ npx vitest run tests/lanes.test.ts
 
 Expected: `Failed to load ... src/lanes.ts` / "Cannot find module". That is the failure you want — it proves the test is wired to a module that does not exist yet.
 
-- [ ] **Step 3: Export `required` from config**
+- [x] **Step 3: Export `required` from config**
 
 In `src/config.ts`, change line 41 from
 
@@ -262,7 +262,7 @@ export function required(env: NodeJS.ProcessEnv, name: string): string {
 
 This reuses the existing `Missing required setting: X` message for the legacy lane in Task 2. `tests/config.test.ts` only asserts `loadConfig`'s return value, so an added export is safe.
 
-- [ ] **Step 4: Write `src/lanes.ts`**
+- [x] **Step 4: Write `src/lanes.ts`**
 
 ```ts
 import { readFileSync } from 'node:fs'
@@ -445,7 +445,7 @@ export function defaultLane(config: HandlerConfig): Lane {
 
 `defaultLane` is used by `buildApp` in Task 6 when no lanes are injected; `legacyLane` (Task 2) is used by `src/server.ts`. Both produce the same shape from different sources — env for the process, `HandlerConfig` for the app.
 
-- [ ] **Step 5: Run the test to verify it passes**
+- [x] **Step 5: Run the test to verify it passes**
 
 ```bash
 npx vitest run tests/lanes.test.ts
@@ -453,7 +453,7 @@ npx vitest run tests/lanes.test.ts
 
 Expected: all tests in the file pass, 0 failed.
 
-- [ ] **Step 6: Lint and format the new files**
+- [x] **Step 6: Lint and format the new files**
 
 ```bash
 npx eslint src/lanes.ts tests/lanes.test.ts && npx prettier --write src/lanes.ts tests/lanes.test.ts
@@ -473,7 +473,7 @@ const UNIQUE: { key: (lane: Lane) => string; field: string; message: string }[] 
 ]
 ```
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/lanes.ts tests/lanes.test.ts src/config.ts
@@ -496,7 +496,7 @@ Plane: AUTOAGENT-3"
 - Modify: `src/lanes.ts` (append `loadLanes`)
 - Modify: `tests/lanes.test.ts` (append a `describe` block)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/lanes.test.ts`:
 
@@ -552,7 +552,7 @@ describe('loadLanes', () => {
 })
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```bash
 npx vitest run tests/lanes.test.ts
@@ -560,7 +560,7 @@ npx vitest run tests/lanes.test.ts
 
 Expected: failures on `loadLanes` (not exported).
 
-- [ ] **Step 3: Implement `loadLanes`**
+- [x] **Step 3: Implement `loadLanes`**
 
 Append to `src/lanes.ts`:
 
@@ -606,7 +606,7 @@ function legacyLane(env: NodeJS.ProcessEnv): Lane {
 
 `readFile` is a parameter rather than a direct `readFileSync` call so the tests never touch the filesystem; production uses the default.
 
-- [ ] **Step 4: Run the test to verify it passes**
+- [x] **Step 4: Run the test to verify it passes**
 
 ```bash
 npx vitest run tests/lanes.test.ts
@@ -614,7 +614,7 @@ npx vitest run tests/lanes.test.ts
 
 Expected: all green.
 
-- [ ] **Step 5: Confirm nothing else moved**
+- [x] **Step 5: Confirm nothing else moved**
 
 ```bash
 npx vitest run
@@ -622,7 +622,7 @@ npx vitest run
 
 Expected: every pre-existing suite still passes — `loadConfig`, health, and decision tests are untouched.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/lanes.ts tests/lanes.test.ts
@@ -644,7 +644,7 @@ Plane: AUTOAGENT-3"
 
 **Why a malformed envelope is left to the guard.** `extractIdentity` already decides what a supported v2 envelope is (`FR-122`, `AC-122`, `AC-131` pin `unsupported-shape` for Shape-B and for an unknown `entity_type`). If the rule engine ran first on such a payload it would report a missing `label_ids` instead. So `evaluateRules` returns "allow" for anything `extractIdentity` calls an unsupported shape, and the guard produces the shipped reason.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 `tests/rules.test.ts` — every payload here is a real v2 envelope, because a malformed one is deferred to the guard:
 
@@ -775,7 +775,7 @@ describe('evaluateRules', () => {
 })
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```bash
 npx vitest run tests/rules.test.ts
@@ -783,7 +783,7 @@ npx vitest run tests/rules.test.ts
 
 Expected: module `src/rules.ts` not found.
 
-- [ ] **Step 3: Write `src/rules.ts`**
+- [x] **Step 3: Write `src/rules.ts`**
 
 ```ts
 import { extractIdentity } from './identity.js'
@@ -852,7 +852,7 @@ export function evaluateRules(rules: LaneRule[], payload: JsonObject): RuleDecis
 }
 ```
 
-- [ ] **Step 4: Run it to verify it passes**
+- [x] **Step 4: Run it to verify it passes**
 
 ```bash
 npx vitest run tests/rules.test.ts
@@ -860,7 +860,7 @@ npx vitest run tests/rules.test.ts
 
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/rules.ts tests/rules.test.ts
@@ -878,7 +878,7 @@ Plane: AUTOAGENT-3"
 - Create: `src/lane-state.ts`
 - Create: `tests/lane-state.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 `tests/lane-state.test.ts`:
 
@@ -994,7 +994,7 @@ describe('LaneCounters', () => {
 })
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```bash
 npx vitest run tests/lane-state.test.ts
@@ -1002,7 +1002,7 @@ npx vitest run tests/lane-state.test.ts
 
 Expected: `src/lane-state.ts` not found.
 
-- [ ] **Step 3: Write `src/lane-state.ts`**
+- [x] **Step 3: Write `src/lane-state.ts`**
 
 ```ts
 import type { RuleDecision } from './rules.js'
@@ -1092,7 +1092,7 @@ export class LaneCounters {
 
 `idsSeen`, `matched`, and `allSatisfied` are written now and read in Task 5. If ESLint complains about unused privates, do **not** delete them — Task 5 is the next commit.
 
-- [ ] **Step 4: Run it to verify it passes**
+- [x] **Step 4: Run it to verify it passes**
 
 ```bash
 npx vitest run tests/lane-state.test.ts
@@ -1100,7 +1100,7 @@ npx vitest run tests/lane-state.test.ts
 
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lane-state.ts tests/lane-state.test.ts
@@ -1118,7 +1118,7 @@ Plane: AUTOAGENT-3"
 - Modify: `src/lane-state.ts` (state union + two private predicates + `rule_signals` in the snapshot)
 - Modify: `tests/lane-state.test.ts` (append a `describe` block)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/lane-state.test.ts`:
 
@@ -1217,7 +1217,7 @@ describe('starvation signals', () => {
 })
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```bash
 npx vitest run tests/lane-state.test.ts
@@ -1225,7 +1225,7 @@ npx vitest run tests/lane-state.test.ts
 
 Expected: the new block fails (`state` is `'ok'` where `'stale'`/`'unsatisfiable'` is expected, and `rule_signals` is `undefined`).
 
-- [ ] **Step 3: Extend `src/lane-state.ts`**
+- [x] **Step 3: Extend `src/lane-state.ts`**
 
 Change the `state` field of `LaneSignals` and add `rule_signals`:
 
@@ -1291,7 +1291,7 @@ and in `snapshot()` replace `state:` and add `rule_signals:`:
       })),
 ```
 
-- [ ] **Step 4: Run it to verify it passes**
+- [x] **Step 4: Run it to verify it passes**
 
 ```bash
 npx vitest run tests/lane-state.test.ts
@@ -1299,7 +1299,7 @@ npx vitest run tests/lane-state.test.ts
 
 Expected: all pass, including the Task 4 block (regression check that `ok`/`degraded` still behave).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lane-state.ts tests/lane-state.test.ts
@@ -1329,7 +1329,7 @@ Plane: AUTOAGENT-3"
 3. **An injected `deps.guard` applies to the legacy deployment only.** A single injected guard cannot serve N lanes without sharing their dedup state.
 4. **The rule step runs before the guard.** A rule-rejected delivery therefore consumes no dedup slot and opens no quiet window (FR-110), and `HOLD_REASONS` stays closed (the `dropped(rule)` outcome already exists). Accepted consequence: rule-rejected deliveries are not recorded in the seen-store, so re-delivery is rejected again — deterministically, by the same rule.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/helpers/testLanes.ts`:
 
@@ -1537,7 +1537,7 @@ describe('lane ingress', () => {
 })
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 ```bash
 npx vitest run tests/app-lanes.test.ts
@@ -1545,7 +1545,7 @@ npx vitest run tests/app-lanes.test.ts
 
 Expected: FAIL — every lane test gets `404 unknown-path` because only `/plane` is registered, and `post` does not yet accept a `path`.
 
-- [ ] **Step 3: Add the three optional log fields**
+- [x] **Step 3: Add the three optional log fields**
 
 In `src/logging.ts`, immediately after `trigger_event_id?: string` in `DeliveryRecord`:
 
@@ -1558,7 +1558,7 @@ In `src/logging.ts`, immediately after `trigger_event_id?: string` in `DeliveryR
   field_absent?: string[]
 ```
 
-- [ ] **Step 4: Add `configFor` to `src/lanes.ts`**
+- [x] **Step 4: Add `configFor` to `src/lanes.ts`**
 
 FR-118 says the forwarder is untouched: it keeps taking a `HandlerConfig`. A lane therefore gets a per-lane copy of the config rather than a new forwarder signature.
 
@@ -1593,7 +1593,7 @@ it('configFor substitutes the lane destination and secrets, keeping the bounds',
 })
 ```
 
-- [ ] **Step 5: Rewrite `src/app.ts`**
+- [x] **Step 5: Rewrite `src/app.ts`**
 
 Keep these helpers **byte-identical**: `payloadWarnings`, `rejectAuth`, `rejectBody`, `rejectRequest`, `baseOf`, `summarize`, `rawBody`, `header`, `isJsonContentType`, `elapsed`, and the whole `setErrorHandler` body except the one added line noted below. Replace `AppDeps`, `AppHandles`, `buildApp`, `handleDelivery`, `acceptAndForward` with the versions below, and add the new functions after them.
 
@@ -1967,7 +1967,7 @@ function laneHealth(entry: LaneRuntime) {
 }
 ```
 
-- [ ] **Step 6: Extend the test helpers**
+- [x] **Step 6: Extend the test helpers**
 
 `tests/helpers/delivery.ts` — add an optional `path` so a test can address a lane:
 
@@ -2019,7 +2019,7 @@ export function buildTestApp(
 
 `import type { Lane } from '../../src/lanes.js'` and `import type { LaneRuntime } from '../../src/app.js'` join the existing imports.
 
-- [ ] **Step 7: Run the full suite**
+- [x] **Step 7: Run the full suite**
 
 ```bash
 npx vitest run
@@ -2027,7 +2027,7 @@ npx vitest run
 
 Expected: every test passes, including all 210 baseline tests. If `tests/app-guard.test.ts` or `tests/app-outcomes.test.ts` fail, the legacy path leaked lane fields — fix the app, do not edit those tests.
 
-- [ ] **Step 8: Lint, format, commit**
+- [x] **Step 8: Lint, format, commit**
 
 ```bash
 npx eslint src tests --max-errors 0
@@ -2055,7 +2055,7 @@ Plane: AUTOAGENT-3"
 
 **The decision.** The top-level health keys keep their shipped, process-wide meaning (FR-115): they come from the shared `FailureTracker`, so a success in one lane resets the global counter even while another lane is failing. That is the shipped semantics and the pinned tests depend on it. What lanes mode adds is (a) `lanes[]` with each lane's own counters, and (b) a top-level `status` that reports `degraded` when **any** lane is degraded — an operator reading `/healthz` must not have to diff per-lane state to notice a broken lane.
 
-- [ ] **Step 1: Add `stubFetchByUrl`**
+- [x] **Step 1: Add `stubFetchByUrl`**
 
 `tests/helpers/fetchStub.ts` — extract the delay and response builders so both stubs share them, then add the per-URL stub:
 
@@ -2101,7 +2101,7 @@ export function stubFetchByUrl(responses: Record<string, StubOptions>) {
 
 `stubFetch` keeps its signature and body, with its inline delay/response replaced by `applyDelay` / `respondWith`.
 
-- [ ] **Step 2: Wire it into `buildTestApp`**
+- [x] **Step 2: Wire it into `buildTestApp`**
 
 Add `upstreamByUrl?: Record<string, StubOptions>` to the options object and:
 
@@ -2112,7 +2112,7 @@ const { fetchImpl, requests } =
     : stubFetchByUrl(options.upstreamByUrl)
 ```
 
-- [ ] **Step 3: Write the failing tests** — `tests/app-lane-health.test.ts`
+- [x] **Step 3: Write the failing tests** — `tests/app-lane-health.test.ts`
 
 ```ts
 // tests/app-lane-health.test.ts
@@ -2243,7 +2243,7 @@ describe('per-lane health', () => {
 
 Read `src/lane-state.ts` before finalising the last two assertions: the key names come from `LaneSignals` as Tasks 4 and 5 produced them, not from this file.
 
-- [ ] **Step 4: Run to verify they fail**
+- [x] **Step 4: Run to verify they fail**
 
 ```bash
 npx vitest run tests/app-lane-health.test.ts
@@ -2251,7 +2251,7 @@ npx vitest run tests/app-lane-health.test.ts
 
 Expected: FAIL — `lanes[]` entries have no `openhands_host`, the top-level `status` stays `ok` while a lane is degraded, and the aggregate guard key is not yet summed across lanes.
 
-- [ ] **Step 5: Make `healthBody` lane-aware**
+- [x] **Step 5: Make `healthBody` lane-aware**
 
 ```ts
 function healthBody(tracker: FailureTracker, lanes: LaneRuntime[], lanesMode: boolean) {
@@ -2281,7 +2281,7 @@ function laneHealth(entry: LaneRuntime) {
 
 `new URL(...)` cannot throw here: `parseLane` (Task 1) already validated `openHandsUrl` with the same constructor.
 
-- [ ] **Step 6: Run the full suite, then commit**
+- [x] **Step 6: Run the full suite, then commit**
 
 ```bash
 npx vitest run
@@ -2303,7 +2303,7 @@ Plane: AUTOAGENT-3"
 - Modify: `src/server.ts` (load lanes, pass them only when configured, log them secret-free)
 - Modify: `.env.example`, `README.md`, `Doc/plane-webhook-ingestion.md`
 
-- [ ] **Step 1: Make `loadLanes` distinguish "not configured"**
+- [x] **Step 1: Make `loadLanes` distinguish "not configured"**
 
 Task 2's `loadLanes` returns `[legacyLane(env)]` when `LANES_FILE` is unset. That would put a real deployment into lanes mode and change its log lines and health body. Change the return type to `Lane[] | null` — `null` means "not configured" — and update Task 2's test for that branch (it is a test this feature added, not a shipped pin).
 
@@ -2315,7 +2315,7 @@ export function loadLanes(env: NodeJS.ProcessEnv): Lane[] | null {
 }
 ```
 
-- [ ] **Step 2: Add `describeLane` to `src/lanes.ts`**
+- [x] **Step 2: Add `describeLane` to `src/lanes.ts`**
 
 FR-125: nothing that reaches a log line may carry a secret.
 
@@ -2336,7 +2336,7 @@ export function describeLane(lane: Lane): {
 }
 ```
 
-- [ ] **Step 3: Wire `src/server.ts`**
+- [x] **Step 3: Wire `src/server.ts`**
 
 ```ts
 const config = loadConfig(process.env)
@@ -2358,13 +2358,13 @@ const handles = buildApp({
 
 `shutdown` keeps logging `{ signal, ...handles.tracker.snapshot() }` unchanged.
 
-- [ ] **Step 4: Document it**
+- [x] **Step 4: Document it**
 
 - `.env.example`: add `LANES_FILE` with a commented two-lane example (name, path, `open_hands_url`, `rules`), and note that the per-lane secrets live in the file named by `LANES_FILE`, not in the environment.
 - `README.md`: a "Lanes" section — the file schema, the validation rules (unique name, unique path, path must start with `/`, secrets ≥ 16 chars, `DEDUP_TTL_MS >= QUIET_WINDOW_MS`), one ingress path per lane, and the health body's `lanes[]` key.
 - `Doc/plane-webhook-ingestion.md`: update the environment table and the health-response section; mark the FR-101…FR-126 rows delivered.
 
-- [ ] **Step 5: Verify the deployment path still boots, then commit**
+- [x] **Step 5: Verify the deployment path still boots, then commit**
 
 ```bash
 npx tsx src/server.ts   # no LANES_FILE: legacy single-lane boot, /healthz unchanged
@@ -2374,6 +2374,26 @@ git commit -m "feat: load lanes from LANES_FILE and document the deployment
 
 Plane: AUTOAGENT-3"
 ```
+
+**Execution log (Task 8, as run).**
+
+- Boot verified both ways. Without `LANES_FILE`, `/healthz` returns the shipped
+  body with no `lanes` key. With a two-lane file, `/healthz` carries `lanes[]`
+  with each lane's counters and `openhands_host`; startup logs
+  `lanes-loaded` with only `describeLane` output (name, path, host, rule shape)
+  — neither secret appears in the line (FR-125); `POST /plane/gundle` with a
+  bogus signature answers 401, proving the lane's own secret is the one
+  verified; `POST /plane`, which is not a declared lane, answers 404
+  `unknown-path`.
+- The lanes file key is **`openhandsSecret`**, not `openHandsSecret` — the
+  spelling Spec.md §"Per lane (required)" fixes. A file using the camelCase
+  variant stops startup with `lane "gundle" — openhandsSecret: must be a
+non-empty string`, which is how this was caught while writing `.env.example`.
+- `loadLanes` now returns `Lane[] | null`; `legacyLane` is gone because
+  `defaultLane(config)` in `src/app.ts` builds the single lane from the
+  already-validated `HandlerConfig`. The test that asserted `loadLanes` naming
+  a missing environment variable went away with it — env secrets are validated
+  by `loadConfig`, which runs first in `src/server.ts`.
 
 ---
 

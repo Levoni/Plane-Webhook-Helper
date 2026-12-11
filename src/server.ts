@@ -1,6 +1,7 @@
 import { buildApp } from './app.js'
 import { describeConfig, loadConfig } from './config.js'
 import { createFetchAdapter } from './fetch-adapter.js'
+import { describeLane, loadLanes } from './lanes.js'
 import { createLogger } from './logging.js'
 
 function main(): void {
@@ -13,10 +14,19 @@ function main(): void {
   )
   logger.startup(describeConfig(config))
 
+  // null means LANES_FILE is unset, and the deployment stays the shipped
+  // single-lane handler. describeLane keeps the pairing out of the log line: a
+  // lane carries two secrets, and neither may reach stdout (FR-125).
+  const lanes = loadLanes(process.env)
+  if (lanes !== null) {
+    logger.info('lanes-loaded', { count: lanes.length, lanes: lanes.map(describeLane) })
+  }
+
   const { app, tracker } = buildApp({
     config,
     logger,
     fetchImpl: createFetchAdapter(),
+    ...(lanes === null ? {} : { lanes }),
   })
 
   app

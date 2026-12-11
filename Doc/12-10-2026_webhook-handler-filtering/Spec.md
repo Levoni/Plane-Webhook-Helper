@@ -13,6 +13,12 @@ Requirement numbering continues the handler spec's `FR-001…FR-017`; this featu
 Status: reviewed by the ambiguity detector; five material findings resolved with the requester
 (§20 D10–D14, §21 R10). Not yet code-reviewed.
 
+Delivery: implemented on branch `feat/lane-filtering` — Tasks 0–8 of `PLAN.md` are
+complete and every FR in this spec has at least one test against it. Task 9's
+gates (independent QA review, code review, coverage/format/audit) are still open.
+The execution log in `PLAN.md` records four errata found in this spec's own test
+sketches while executing it, each corrected there.
+
 ---
 
 ## 1. Overview
