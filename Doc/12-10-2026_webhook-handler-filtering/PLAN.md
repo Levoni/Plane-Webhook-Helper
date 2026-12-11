@@ -2403,7 +2403,7 @@ non-empty string`, which is how this was caught while writing `.env.example`.
 
 - Create: `tests/e2e-lanes.test.ts`
 
-- [ ] **Step 1: Write the end-to-end test**
+- [x] **Step 1: Write the end-to-end test**
 
 Two lanes, the two shipped fixtures, one destination each. The issue fixture carries `label_ids: ["da2906b4-2183-48eb-b0d3-d445673f9940"]` and `state_id: "7f37e150-905d-4800-933b-517a0642203d"`; the `issue_label` fixture carries the same label but **no** `state_id`, which is exactly the FR-119 pair.
 
@@ -2438,7 +2438,7 @@ Assertions, in this order:
 
 Use `app.app.inject` with `signBody(bytes, TEST_PLANE_SECRET)` as `tests/e2e-fixture.test.ts` does, and `upstreamByUrl` for the two destinations.
 
-- [ ] **Step 2: Run the whole gate**
+- [x] **Step 2: Run the whole gate**
 
 ```bash
 npm run check
@@ -2451,6 +2451,13 @@ npx tsc --noEmit
 ```
 
 Expected: no type errors.
+
+**Execution log (Task 9 Steps 1-2, as run).**
+
+- `npm run check` exits 0: lint clean, format clean, Statements 96.15 %, Branches 93.56 %, Functions 97.18 %, Lines 96.57 %, `found 0 vulnerabilities`. `npx tsc --noEmit` exits 0. 278 tests pass across 21 files.
+- **PLAN ERRATUM (found in Task 9).** The plan's assertion 4 — "the `issue_label` fixture posted to `/plane/gundle` is forwarded" — cannot hold once the issue fixture has already been forwarded in that lane. Both shipped fixtures describe the **same work item**: `data.id` is `709afc6a-4b8a-4b66-9c74-0c05a62ae19c` in both (the label fixture's `entity_id` is the label, `da2906b4-…`, but its `data.id` is the work item). The quiet window opened by the first forward therefore holds the second delivery as `dropped(rule)` / `quiet-window`, which is FR-112 working, not a lane bug. `tests/e2e-lanes.test.ts` sends the label fixture to `gundle` first and asserts the follow-on hold as its own case.
+- Guard holds are logged with `outcome: 'dropped(rule)'` and the guard reason — the shipped vocabulary (`src/app.ts:176` on `origin/main`, asserted by `tests/app-guard.test.ts:23,51,125,179`). The e2e test asserts that vocabulary rather than inventing a `hold` outcome.
+- Aggregate `/healthz` `guard.forwarded` for this sequence is **2**, not the 3 the plan sketched, for the same quiet-window reason; `guard.held['quiet-window']` is 1.
 
 - [ ] **Step 3: Independent QA review, then the PR**
 
